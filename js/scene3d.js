@@ -341,8 +341,8 @@
       roomDoorMap.clear();
 
       const colsWidth = gameState.colsPerFloor * ROOM_WIDTH;
-      const stairX = colsWidth / 2 + 0.65;
-      const totalWidth = colsWidth + 1.85;
+      const stairX = colsWidth / 2 + 0.72;
+      const totalWidth = colsWidth + 1.95;
       const frontEdgeZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH;
       const backEdgeZ = -ROOM_DEPTH / 2;
       const totalDepth = frontEdgeZ - backEdgeZ + 0.35;
@@ -353,6 +353,13 @@
         roughness: 0.45,
         transparent: true,
         opacity: 0.36,
+        depthWrite: false
+      });
+      const lowWallMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.62,
+        transparent: true,
+        opacity: 0.78,
         depthWrite: false
       });
       const partitionMat = new THREE.MeshStandardMaterial({
@@ -402,15 +409,16 @@
       });
 
       const leftBoundX = -colsWidth / 2;
+      const stairStartZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45;
+      const stairEndZ = -0.45;
       const stairHoleWidth = 1.25;
-      const stairHoleDepth = 2.4;
-      const stairHoleCenterZ = -0.35;
       const stairHoleMinX = stairX - stairHoleWidth / 2;
       const stairHoleMaxX = stairX + stairHoleWidth / 2;
-      const stairHoleMinZ = stairHoleCenterZ - stairHoleDepth / 2;
-      const stairHoleMaxZ = stairHoleCenterZ + stairHoleDepth / 2;
-      const slabMinX = 0.55 - totalWidth / 2;
-      const slabMaxX = 0.55 + totalWidth / 2;
+      const stairHoleMinZ = stairEndZ - 0.35;
+      const stairHoleMaxZ = stairStartZ + 0.35;
+      const slabCenterX = 0.6;
+      const slabMinX = slabCenterX - totalWidth / 2;
+      const slabMaxX = slabCenterX + totalWidth / 2;
       const slabMinZ = centerZ - totalDepth / 2;
       const slabMaxZ = centerZ + totalDepth / 2;
 
@@ -418,6 +426,7 @@
         const floorY = floor * FLOOR_HEIGHT;
         const wallHeight = FLOOR_HEIGHT - 0.22;
 
+        // Slab with real stairwell cutout whenever another floor sits above this slab
         if (floor < gameState.floors - 1) {
           const leftW = Math.max(0.1, stairHoleMinX - slabMinX);
           const leftSlab = new THREE.Mesh(new THREE.BoxGeometry(leftW, 0.22, totalDepth), slabMat);
@@ -448,12 +457,13 @@
           buildingGroup.add(frontSlab);
         } else {
           const slab = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, 0.22, totalDepth), slabMat);
-          slab.position.set(0.55, floorY + 0.11, centerZ);
+          slab.position.set(slabCenterX, floorY + 0.11, centerZ);
           slab.castShadow = true;
           slab.receiveShadow = true;
           buildingGroup.add(slab);
         }
 
+        // Corridor floor strip
         const corridorStrip = new THREE.Mesh(
           new THREE.BoxGeometry(colsWidth + 0.35, 0.04, CORRIDOR_DEPTH),
           corridorMat
@@ -462,6 +472,7 @@
         corridorStrip.receiveShadow = true;
         buildingGroup.add(corridorStrip);
 
+        // Front balcony deck
         const balconyStrip = new THREE.Mesh(
           new THREE.BoxGeometry(colsWidth + 0.35, 0.05, BALCONY_DEPTH),
           balconyMat
@@ -470,8 +481,24 @@
         balconyStrip.receiveShadow = true;
         buildingGroup.add(balconyStrip);
 
+        // Low parapet wall along corridor/balcony on floor 2+ (floor >= 1), leaving stair side clear
+        if (floor >= 1) {
+          const lowWallHeight = 0.62;
+          const lowWallZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH - 0.04;
+          const lowWallWidth = colsWidth + 0.25;
+          const lowWall = new THREE.Mesh(
+            new THREE.BoxGeometry(lowWallWidth, lowWallHeight, 0.12),
+            lowWallMat
+          );
+          lowWall.position.set(0, floorY + 0.22 + lowWallHeight / 2, lowWallZ);
+          lowWall.castShadow = true;
+          lowWall.receiveShadow = true;
+          wallsGroup.add(lowWall);
+        }
+
+        // Balcony railing along front edge
         const railZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH - 0.05;
-        const railHeight = 0.58;
+        const railHeight = 0.55;
         const railMesh = new THREE.Mesh(
           new THREE.BoxGeometry(colsWidth + 0.2, railHeight, 0.06),
           railingMat
@@ -479,15 +506,14 @@
         railMesh.position.set(0, floorY + 0.22 + railHeight / 2, railZ);
         wallsGroup.add(railMesh);
 
+        // Staircase flight connecting floor to floor + 1
         if (floor < gameState.floors - 1) {
-          const numSteps = 10;
-          const stairStartZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45;
-          const stairEndZ = -0.35;
+          const numSteps = 12;
           for (let s = 0; s < numSteps; s += 1) {
             const t = (s + 0.5) / numSteps;
             const stepY = floorY + 0.22 + t * FLOOR_HEIGHT;
             const stepZ = stairStartZ + (stairEndZ - stairStartZ) * t;
-            const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.28), stepMat);
+            const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.12, 0.28), stepMat);
             stepMesh.position.set(stairX, stepY, stepZ);
             stepMesh.castShadow = true;
             stepMesh.receiveShadow = true;
@@ -626,7 +652,7 @@
         new THREE.BoxGeometry(totalWidth + 0.28, 0.26, totalDepth + 0.24),
         roofMat
       );
-      roof.position.set(0.55, topY + 0.13, centerZ);
+      roof.position.set(slabCenterX, topY + 0.13, centerZ);
       roof.castShadow = true;
       roofGroup.add(roof);
 
@@ -634,7 +660,7 @@
         new THREE.BoxGeometry(totalWidth + 0.36, 0.07, totalDepth + 0.32),
         roofTrimMat
       );
-      roofTrim.position.set(0.55, topY + 0.03, centerZ);
+      roofTrim.position.set(slabCenterX, topY + 0.03, centerZ);
       roofGroup.add(roofTrim);
 
       wallsGroup.visible = gameState.showWalls;
@@ -722,7 +748,7 @@
 
     function buildPathToSpot(w, targetSpot) {
       const colsWidth = gameState.colsPerFloor * ROOM_WIDTH;
-      const stairX = colsWidth / 2 + 0.65;
+      const stairX = colsWidth / 2 + 0.72;
       const corridorZ = getCorridorZ();
       const balconyZ = getBalconyZ();
       const basePos = getRoomWorldPosition(w.room);
@@ -757,12 +783,12 @@
         const startFloorY = currFloorIdx * FLOOR_HEIGHT + 0.22;
         const endFloorY = targetFloorIdx * FLOOR_HEIGHT + 0.22;
         const stairBottomZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45;
-        const stairTopZ = -0.35;
+        const stairTopZ = -0.45;
 
         path.push({ x: stairX, y: startFloorY, z: corridorZ });
         path.push({ x: stairX, y: startFloorY, z: stairBottomZ });
 
-        const steps = 10;
+        const steps = 12;
         if (targetFloorIdx > currFloorIdx) {
           for (let s = 1; s <= steps; s += 1) {
             const t = s / steps;
@@ -788,15 +814,13 @@
       const isTargetOutside = targetSpot.y < 0.25 && targetSpot.z > balconyZ;
       if (isTargetOutside) {
         const currentYAtCorridor = targetFloorIdx * FLOOR_HEIGHT + 0.22;
-        path.push({ x: 0, y: currentYAtCorridor, z: corridorZ });
-        path.push({ x: 0, y: currentYAtCorridor, z: balconyZ });
+        path.push({ x: stairX, y: currentYAtCorridor, z: corridorZ });
         if (targetFloorIdx > 0) {
-          path.push({ x: stairX, y: currentYAtCorridor, z: corridorZ });
           for (let f = targetFloorIdx; f > 0; f -= 1) {
             const fyTop = f * FLOOR_HEIGHT + 0.22;
             const fyBot = (f - 1) * FLOOR_HEIGHT + 0.22;
             path.push({ x: stairX, y: fyTop, z: ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45 });
-            path.push({ x: stairX, y: fyBot, z: -0.35 });
+            path.push({ x: stairX, y: fyBot, z: -0.45 });
             path.push({ x: stairX, y: fyBot, z: corridorZ });
           }
         }
