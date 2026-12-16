@@ -6,7 +6,8 @@
   const CORRIDOR_DEPTH = 1.05;
   const BALCONY_DEPTH = 0.72;
   const FLOOR_HEIGHT = 2.25;
-  const SIM_MINUTES_PER_REAL_SECOND = 24;
+  // 2x lipat lebih cepat dari sebelumnya (24 -> 48 menit simulasi per detik nyata)
+  const SIM_MINUTES_PER_REAL_SECOND = 48;
 
   const SAMPLE_PROFILES = [
     { name: "Sinta", role: "Mahasiswa", age: 23, origin: "Jakarta" },
@@ -48,7 +49,7 @@
     renderer.toneMappingExposure = 1.06;
     container.appendChild(renderer.domElement);
 
-    // --- Kotak Dialog Profil Penghuni + Tombol X ---
+    // --- Kotak Dialog Profil NPC (Mengikuti Jalan NPC + Background Menarik + Tombol X) ---
     const parentHost = container.parentElement || document.body;
     if (getComputedStyle(parentHost).position === "static") {
       parentHost.style.position = "relative";
@@ -63,32 +64,34 @@
     dialogEl.id = "kos-tenant-dialog";
     dialogEl.style.cssText = [
       "position:absolute",
-      "right:18px",
-      "bottom:18px",
-      "width:240px",
-      "background:rgba(15,23,42,0.92)",
+      "left:0px",
+      "top:0px",
+      "width:210px",
+      "background:linear-gradient(135deg, rgba(15,23,42,0.95) 0%, rgba(30,27,75,0.94) 55%, rgba(8,47,73,0.95) 100%)",
       "color:#f8fafc",
-      "border:1px solid rgba(148,163,184,0.35)",
+      "border:1px solid rgba(56,189,248,0.55)",
       "border-radius:14px",
-      "padding:14px 16px",
-      "box-shadow:0 16px 36px rgba(2,6,23,0.45)",
-      "backdrop-filter:blur(8px)",
+      "padding:12px 14px",
+      "box-shadow:0 14px 32px rgba(2,6,23,0.55), 0 0 18px rgba(56,189,248,0.22)",
+      "backdrop-filter:blur(10px)",
       "font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
-      "z-index:30",
-      "display:none"
+      "z-index:35",
+      "display:none",
+      "pointer-events:auto",
+      "transform:translate(-50%, -115%)"
     ].join(";");
 
     dialogEl.innerHTML = `
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px;">
-        <div id="kos-tenant-name" style="font-size:17px;font-weight:700;line-height:1.25;color:#ffffff;"></div>
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,0.22);">
+        <div id="kos-tenant-name" style="font-size:15.5px;font-weight:700;line-height:1.25;color:#7dd3fc;letter-spacing:0.2px;"></div>
         <button id="kos-tenant-close" type="button" aria-label="Tutup dialog" style="
-          background:rgba(255,255,255,0.12);
-          color:#f8fafc;
-          border:none;
-          width:26px;
-          height:26px;
-          border-radius:8px;
-          font-size:15px;
+          background:rgba(244,63,94,0.22);
+          color:#fecdd3;
+          border:1px solid rgba(251,113,133,0.45);
+          width:24px;
+          height:24px;
+          border-radius:7px;
+          font-size:13px;
           font-weight:700;
           line-height:1;
           cursor:pointer;
@@ -98,7 +101,7 @@
           flex-shrink:0;
         ">X</button>
       </div>
-      <div id="kos-tenant-details" style="font-size:13.5px;line-height:1.6;color:#e2e8f0;"></div>
+      <div id="kos-tenant-details" style="font-size:12.5px;line-height:1.55;color:#f1f5f9;"></div>
     `;
     parentHost.appendChild(dialogEl);
 
@@ -106,17 +109,22 @@
     const dialogDetailsEl = dialogEl.querySelector("#kos-tenant-details");
     const dialogCloseBtn = dialogEl.querySelector("#kos-tenant-close");
 
+    let activeTrackedWalker = null;
+
     function closeTenantDialog() {
+      activeTrackedWalker = null;
       dialogEl.style.display = "none";
     }
 
-    function openTenantDialog(profile) {
-      if (!profile) return;
-      dialogNameEl.textContent = profile.name;
+    function openTenantDialogForWalker(walker) {
+      if (!walker || !walker.profile) return;
+      activeTrackedWalker = walker;
+      const p = walker.profile;
+      dialogNameEl.textContent = p.name;
       dialogDetailsEl.innerHTML = `
-        <div>${profile.role}</div>
-        <div>${profile.age}th</div>
-        <div>Asal ${profile.origin}</div>
+        <div style="color:#fde68a;font-weight:600;">${p.role}</div>
+        <div>${p.age}th</div>
+        <div style="color:#bae6fd;">Asal ${p.origin}</div>
       `;
       dialogEl.style.display = "block";
     }
@@ -275,6 +283,54 @@
 
     buildYardAndSurroundings();
 
+    // --- Bis Umum (Muncul Jam 08:00 Jemput & Jam 17:00 Pulangkan) ---
+    function createPublicBus() {
+      const bus = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+      const windowMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.2, metalness: 0.3 });
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.95, 1.05), bodyMat);
+      chassis.position.y = 0.65;
+      chassis.castShadow = true;
+      bus.add(chassis);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.14, 1.07), stripeMat);
+      stripe.position.y = 0.72;
+      bus.add(stripe);
+
+      const winLeft = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.34, 1.08), windowMat);
+      winLeft.position.set(0.05, 0.92, 0);
+      bus.add(winLeft);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 14);
+      wheelGeo.rotateX(Math.PI / 2);
+      const wheelOffsets = [
+        [-0.72, 0.24, 0.54],
+        [0.72, 0.24, 0.54],
+        [-0.72, 0.24, -0.54],
+        [0.72, 0.24, -0.54]
+      ];
+      wheelOffsets.forEach(([wx, wy, wz]) => {
+        const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+        wheel.position.set(wx, wy, wz);
+        wheel.castShadow = true;
+        bus.add(wheel);
+      });
+
+      bus.position.set(-15, 0.08, 7.1);
+      bus.visible = false;
+      return bus;
+    }
+
+    const publicBus = createPublicBus();
+    scene.add(publicBus);
+    let busActive = false;
+    let busTimer = 0;
+    let busMode = "pickup"; // "pickup" (08:00) atau "dropoff" (17:00)
+    let lastBusTriggerKey = "";
+
     const buildingGroup = new THREE.Group();
     const wallsGroup = new THREE.Group();
     const roofGroup = new THREE.Group();
@@ -347,6 +403,11 @@
     let simMinutes = 7 * 60 + 30;
     let lastReportedMinute = -1;
 
+    function isMandatorySleepTime(minutesOfDay) {
+      // Pada pukul 23:30 (1410) wajib tidur hingga 05:30 (330)
+      return minutesOfDay >= 23 * 60 + 30 || minutesOfDay < 5 * 60 + 30;
+    }
+
     function normalizeRole(tenant, index) {
       const rawRole = String((tenant && (tenant.role || tenant.occupation || tenant.status)) || "").toLowerCase();
       if (rawRole.includes("mhs") || rawRole.includes("mahasiswa") || rawRole.includes("kuliah") || rawRole.includes("student")) {
@@ -369,10 +430,15 @@
     }
 
     function isOutsideSchedule(role, minutesOfDay) {
+      if (isMandatorySleepTime(minutesOfDay)) {
+        return false;
+      }
       if (role === "Pekerja Swasta") {
+        // Berangkat bekerja jam 08:00 - 17:00, pulang ke kos jam 17:00
         return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
       }
       if (role === "Mahasiswa") {
+        // Pergi ke kampus jam 09:00 - 16:00, pulang ke kos jam 16:00
         return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
       }
       return false;
@@ -409,10 +475,10 @@
       if (spotType === "bed") {
         return {
           x: basePos.x - 0.48,
-          y: basePos.y,
-          z: basePos.z + 0.35,
+          y: basePos.y + 0.30,
+          z: basePos.z - 0.28,
           lookX: basePos.x - 0.48,
-          lookZ: basePos.z - 0.25
+          lookZ: basePos.z - 0.75
         };
       }
       if (spotType === "door_inside") {
@@ -791,6 +857,8 @@
 
     function createSimsCharacter(shirtHex, index, profile) {
       const group = new THREE.Group();
+      const bodyPivot = new THREE.Group();
+      group.add(bodyPivot);
       const hitParts = [];
 
       const skinTones = [0xfde68a, 0xfcd34d, 0xd97706, 0xfef3c7];
@@ -811,7 +879,7 @@
       const torso = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.17), shirtMat);
       torso.position.y = 0.36;
       torso.castShadow = true;
-      group.add(torso);
+      bodyPivot.add(torso);
       hitParts.push(torso);
 
       const headGroup = new THREE.Group();
@@ -836,48 +904,44 @@
       rightEye.position.set(0.052, 0.01, 0.115);
       headGroup.add(rightEye);
 
-      group.add(headGroup);
+      bodyPivot.add(headGroup);
 
       const armGeo = new THREE.BoxGeometry(0.075, 0.26, 0.075);
       const leftArm = new THREE.Mesh(armGeo, shirtMat);
       leftArm.position.set(-0.19, 0.38, 0);
       leftArm.castShadow = true;
-      group.add(leftArm);
+      bodyPivot.add(leftArm);
       hitParts.push(leftArm);
 
       const rightArm = new THREE.Mesh(armGeo, shirtMat);
       rightArm.position.set(0.19, 0.38, 0);
       rightArm.castShadow = true;
-      group.add(rightArm);
+      bodyPivot.add(rightArm);
       hitParts.push(rightArm);
 
       const legGeo = new THREE.BoxGeometry(0.095, 0.19, 0.095);
       const leftLeg = new THREE.Mesh(legGeo, pantsMat);
       leftLeg.position.set(-0.075, 0.105, 0);
       leftLeg.castShadow = true;
-      group.add(leftLeg);
+      bodyPivot.add(leftLeg);
       hitParts.push(leftLeg);
 
       const rightLeg = new THREE.Mesh(legGeo, pantsMat);
       rightLeg.position.set(0.075, 0.105, 0);
       rightLeg.castShadow = true;
-      group.add(rightLeg);
+      bodyPivot.add(rightLeg);
       hitParts.push(rightLeg);
 
       const shoeGeo = new THREE.BoxGeometry(0.1, 0.048, 0.13);
       const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
       leftShoe.position.set(-0.075, 0.024, 0.02);
-      group.add(leftShoe);
+      bodyPivot.add(leftShoe);
 
       const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
       rightShoe.position.set(0.075, 0.024, 0.02);
-      group.add(rightShoe);
+      bodyPivot.add(rightShoe);
 
-      hitParts.forEach((mesh) => {
-        mesh.userData.tenantProfile = profile;
-      });
-
-      return { group, headGroup, leftArm, rightArm, leftLeg, rightLeg, hitParts };
+      return { group, bodyPivot, headGroup, leftArm, rightArm, leftLeg, rightLeg, hitParts, profile };
     }
 
     function buildPathToSpot(w, targetSpot) {
@@ -895,12 +959,12 @@
       const isCurrentlyInsideRoom =
         Math.abs(currX - basePos.x) < ROOM_WIDTH * 0.52 &&
         currZ < ROOM_DEPTH / 2 - 0.02 &&
-        Math.abs(currY - basePos.y) < 0.35;
+        Math.abs(currY - basePos.y) < 0.45;
 
       const isTargetInsideRoom =
         Math.abs(targetSpot.x - basePos.x) < ROOM_WIDTH * 0.52 &&
         targetSpot.z < ROOM_DEPTH / 2 - 0.02 &&
-        Math.abs(targetSpot.y - basePos.y) < 0.35;
+        Math.abs(targetSpot.y - basePos.y) < 0.45;
 
       const currFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((currY - 0.22) / FLOOR_HEIGHT)));
       const targetFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((targetSpot.y - 0.22) / FLOOR_HEIGHT)));
@@ -984,6 +1048,7 @@
       walkers.forEach((w) => scene.remove(w.group));
       walkers.length = 0;
       walkerHitMeshes = [];
+      closeTenantDialog();
 
       let simIndex = 0;
       gameState.rooms.forEach((room) => {
@@ -998,33 +1063,46 @@
 
         const charParts = createSimsCharacter(room.tenant.color, simIndex, profile);
         const currentMins = ((Math.floor(simMinutes) % 1440) + 1440) % 1440;
-        const shouldBeOutside = isOutsideSchedule(role, currentMins);
-        const startSpot = shouldBeOutside
-          ? getOutsideSpot(role, simIndex)
-          : getActivitySpot(pos, "idle");
+        const mustSleep = isMandatorySleepTime(currentMins);
+        const shouldBeOutside = !mustSleep && isOutsideSchedule(role, currentMins);
 
-        charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
-        scene.add(charParts.group);
-        walkerHitMeshes.push(...charParts.hitParts);
-
-        walkers.push({
+        const walkerObj = {
           room,
           index: simIndex,
           role,
           profile,
           ...charParts,
-          activity: shouldBeOutside
-            ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study")
-            : "idle_looking",
-          nextActivity: shouldBeOutside
-            ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study")
-            : "working_at_desk",
+          activity: mustSleep
+            ? "sleeping_in_bed"
+            : (shouldBeOutside ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study") : "idle_looking"),
+          nextActivity: mustSleep
+            ? "sleeping_in_bed"
+            : (shouldBeOutside ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study") : "working_at_desk"),
           pathQueue: [],
-          lookX: startSpot.lookX,
-          lookZ: startSpot.lookZ,
+          lookX: pos.x,
+          lookZ: pos.z + 0.5,
           phase: Math.random() * 6,
           timer: 1.2 + Math.random() * 1.4
+        };
+
+        charParts.hitParts.forEach((mesh) => {
+          mesh.userData.walkerRef = walkerObj;
         });
+
+        const startSpot = mustSleep
+          ? getActivitySpot(pos, "bed")
+          : (shouldBeOutside ? getOutsideSpot(role, simIndex) : getActivitySpot(pos, "idle"));
+
+        charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
+        charParts.group.visible = !shouldBeOutside;
+        if (mustSleep) {
+          charParts.bodyPivot.rotation.x = -Math.PI / 2;
+          charParts.bodyPivot.position.y = 0.08;
+        }
+
+        scene.add(charParts.group);
+        walkerHitMeshes.push(...charParts.hitParts);
+        walkers.push(walkerObj);
 
         simIndex += 1;
       });
@@ -1115,8 +1193,8 @@
       raycaster.setFromCamera(pointer, camera);
 
       const personHits = raycaster.intersectObjects(walkerHitMeshes);
-      if (personHits.length > 0 && personHits[0].object.userData.tenantProfile) {
-        openTenantDialog(personHits[0].object.userData.tenantProfile);
+      if (personHits.length > 0 && personHits[0].object.userData.walkerRef) {
+        openTenantDialogForWalker(personHits[0].object.userData.walkerRef);
         return;
       }
 
@@ -1189,10 +1267,38 @@
       renderer.setSize(w, h);
     }
 
+    function triggerBusIfScheduled(clock) {
+      const dayKey = `${Math.floor(simMinutes / 1440)}-${clock.hour}:${clock.minute}`;
+      if (clock.hour === 8 && clock.minute === 0 && lastBusTriggerKey !== dayKey) {
+        lastBusTriggerKey = dayKey;
+        busActive = true;
+        busMode = "pickup";
+        busTimer = 0;
+        publicBus.position.set(-14.5, 0.08, 7.1);
+        publicBus.visible = true;
+      } else if (clock.hour === 17 && clock.minute === 0 && lastBusTriggerKey !== dayKey) {
+        lastBusTriggerKey = dayKey;
+        busActive = true;
+        busMode = "dropoff";
+        busTimer = 0;
+        publicBus.position.set(-14.5, 0.08, 7.1);
+        publicBus.visible = true;
+      }
+    }
+
     function chooseNextActivity(w, basePos) {
       const clock = getSimClock();
       const mins = clock.minutesOfDay;
       const role = w.role || normalizeRole(w.room && w.room.tenant, w.index);
+
+      if (isMandatorySleepTime(mins)) {
+        const bedSpot = getActivitySpot(basePos, "bed");
+        w.nextActivity = "sleeping_in_bed";
+        w.pathQueue = buildPathToSpot(w, bedSpot);
+        w.activity = "walking_path";
+        return;
+      }
+
       const shouldBeOutside = isOutsideSchedule(role, mins);
       const isOutsideNow = w.activity.startsWith("outside_");
 
@@ -1224,9 +1330,22 @@
     }
 
     function enforceScheduleTransitions(mins) {
+      const mustSleep = isMandatorySleepTime(mins);
+
       walkers.forEach((w) => {
         const role = w.role || normalizeRole(w.room && w.room.tenant, w.index);
         const base = getRoomWorldPosition(w.room);
+
+        if (mustSleep) {
+          if (w.activity !== "sleeping_in_bed" && !(w.activity === "walking_path" && w.nextActivity === "sleeping_in_bed")) {
+            const bedSpot = getActivitySpot(base, "bed");
+            w.nextActivity = "sleeping_in_bed";
+            w.pathQueue = buildPathToSpot(w, bedSpot);
+            w.activity = "walking_path";
+          }
+          return;
+        }
+
         const shouldBeOutside = isOutsideSchedule(role, mins);
         const isCurrentlyOutside =
           w.activity.startsWith("outside_") ||
@@ -1250,6 +1369,7 @@
     function updateDoors(dt, walkersList) {
       const activeOpenRoomIds = new Set();
       walkersList.forEach((w) => {
+        if (!w.group.visible) return;
         if (w.activity === "walking_path" && w.pathQueue.length > 0) {
           const nextPt = w.pathQueue[0];
           if (nextPt.openDoorRoomId) {
@@ -1271,6 +1391,47 @@
       });
     }
 
+    function updateBus(dt) {
+      if (!busActive) return;
+      busTimer += dt;
+      // Bis melintas dari kiri (-14.5) ke kanan (+14.5) dalam ~4.5 detik
+      const busSpeed = 6.5;
+      publicBus.position.x += busSpeed * dt;
+      if (publicBus.position.x > 14.8 || busTimer > 6.5) {
+        busActive = false;
+        publicBus.visible = false;
+      }
+    }
+
+    function updateDialogFollowCamera() {
+      if (!activeTrackedWalker || dialogEl.style.display === "none") return;
+      if (!activeTrackedWalker.group.visible) {
+        dialogEl.style.display = "none";
+        return;
+      }
+
+      const worldPos = new THREE.Vector3();
+      activeTrackedWalker.group.getWorldPosition(worldPos);
+      worldPos.y += activeTrackedWalker.activity === "sleeping_in_bed" ? 0.35 : 0.92;
+
+      const projected = worldPos.project(camera);
+      if (projected.z > 1) {
+        dialogEl.style.display = "none";
+        return;
+      }
+
+      const width = container.clientWidth || global.innerWidth;
+      const height = container.clientHeight || global.innerHeight;
+      const sx = (projected.x * 0.5 + 0.5) * width;
+      const sy = (-projected.y * 0.5 + 0.5) * height;
+
+      const clampedX = Math.max(115, Math.min(width - 115, sx));
+      const clampedY = Math.max(95, Math.min(height - 20, sy));
+
+      dialogEl.style.left = `${clampedX}px`;
+      dialogEl.style.top = `${clampedY}px`;
+    }
+
     function updateFrame(dt, elapsedMs) {
       const prevSimMinutes = simMinutes;
       simMinutes += dt * SIM_MINUTES_PER_REAL_SECOND;
@@ -1278,23 +1439,29 @@
       if (simMinutes >= 1440) {
         const wrappedDays = Math.floor(simMinutes / 1440);
         simMinutes %= 1440;
+        const clockNow = getSimClock();
+        triggerBusIfScheduled(clockNow);
         enforceScheduleTransitions(Math.floor(simMinutes));
         if (typeof onClockTick === "function") {
           onClockTick({
-            clock: getSimClock(),
+            clock: clockNow,
             dayAdvanced: wrappedDays
           });
         }
       } else if (Math.floor(simMinutes) !== lastReportedMinute) {
         lastReportedMinute = Math.floor(simMinutes);
+        const clockNow = getSimClock();
+        triggerBusIfScheduled(clockNow);
         enforceScheduleTransitions(lastReportedMinute);
         if (Math.floor(prevSimMinutes) !== lastReportedMinute && typeof onClockTick === "function") {
           onClockTick({
-            clock: getSimClock(),
+            clock: clockNow,
             dayAdvanced: 0
           });
         }
       }
+
+      updateBus(dt);
 
       if (isDescending) {
         descentProgress = Math.min(1, descentProgress + dt * 0.55);
@@ -1339,6 +1506,10 @@
         const base = getRoomWorldPosition(w.room);
 
         if (w.activity === "walking_path") {
+          w.group.visible = true;
+          w.bodyPivot.rotation.x += (0 - w.bodyPivot.rotation.x) * Math.min(1, dt * 12);
+          w.bodyPivot.position.y += (0 - w.bodyPivot.position.y) * Math.min(1, dt * 12);
+
           if (!w.pathQueue || w.pathQueue.length === 0) {
             w.activity = w.nextActivity;
             w.timer = 1.6 + Math.random() * 1.8;
@@ -1352,7 +1523,7 @@
           const totalDist = Math.hypot(dx, dy, dz);
 
           if (totalDist > 0.035) {
-            const speed = 1.85;
+            const speed = 2.2;
             const step = Math.min(totalDist, speed * dt);
             w.group.position.x += (dx / totalDist) * step;
             w.group.position.y += (dy / totalDist) * step;
@@ -1363,8 +1534,8 @@
               w.group.rotation.y = Math.atan2(dx, dz);
             }
 
-            w.phase += dt * 13;
-            const swing = Math.sin(w.phase) * 0.6;
+            w.phase += dt * 14;
+            const swing = Math.sin(w.phase) * 0.62;
             w.leftLeg.rotation.x = swing;
             w.rightLeg.rotation.x = -swing;
             w.leftArm.rotation.x = -swing * 0.8;
@@ -1383,7 +1554,27 @@
               w.timer = 1.6 + Math.random() * 1.8;
             }
           }
-        } else if (w.activity === "working_at_desk" || w.activity === "outside_work") {
+        } else if (w.activity === "outside_work" || w.activity === "outside_study" || w.activity === "outside_hangout") {
+          // Sedang berkegiatan di luar: tubuh NPC seakan keluar dari map 3D
+          w.group.visible = false;
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        } else if (w.activity === "sleeping_in_bed") {
+          w.group.visible = true;
+          w.bodyPivot.rotation.x += (-Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
+          w.bodyPivot.position.y += (0.08 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.leftArm.rotation.x = -0.25;
+          w.rightArm.rotation.x = -0.25;
+          w.headGroup.rotation.x = 0;
+          w.headGroup.rotation.y = Math.sin(elapsedMs * 0.002 + idx) * 0.12;
+        } else if (w.activity === "working_at_desk") {
+          w.group.visible = true;
+          w.bodyPivot.rotation.x += (0 - w.bodyPivot.rotation.x) * Math.min(1, dt * 12);
+          w.bodyPivot.position.y += (0 - w.bodyPivot.position.y) * Math.min(1, dt * 12);
           w.phase += dt * 14;
           w.leftLeg.rotation.x = 0;
           w.rightLeg.rotation.x = 0;
@@ -1396,33 +1587,10 @@
           if (w.timer <= 0) {
             chooseNextActivity(w, base);
           }
-        } else if (w.activity === "outside_study") {
-          w.phase += dt * 9;
-          w.leftLeg.rotation.x = 0;
-          w.rightLeg.rotation.x = 0;
-          w.headGroup.rotation.x = 0.2;
-          w.headGroup.rotation.y = 0;
-          w.leftArm.rotation.x = -0.65;
-          w.rightArm.rotation.x = -0.55 + Math.sin(w.phase) * 0.12;
-
-          w.timer -= dt;
-          if (w.timer <= 0) {
-            chooseNextActivity(w, base);
-          }
-        } else if (w.activity === "outside_hangout") {
-          w.phase += dt * 6;
-          w.leftLeg.rotation.x = 0;
-          w.rightLeg.rotation.x = 0;
-          w.leftArm.rotation.x = Math.sin(w.phase) * 0.25;
-          w.rightArm.rotation.x = -Math.sin(w.phase) * 0.25;
-          w.headGroup.rotation.x = -0.05;
-          w.headGroup.rotation.y = Math.sin(w.phase * 0.6) * 0.45;
-
-          w.timer -= dt;
-          if (w.timer <= 0) {
-            chooseNextActivity(w, base);
-          }
         } else if (w.activity === "resting_on_bed") {
+          w.group.visible = true;
+          w.bodyPivot.rotation.x += (-Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
+          w.bodyPivot.position.y += (0.08 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
           w.phase += dt * 3;
           w.leftLeg.rotation.x = -0.15;
           w.rightLeg.rotation.x = 0.1;
@@ -1436,6 +1604,9 @@
             chooseNextActivity(w, base);
           }
         } else {
+          w.group.visible = true;
+          w.bodyPivot.rotation.x += (0 - w.bodyPivot.rotation.x) * Math.min(1, dt * 12);
+          w.bodyPivot.position.y += (0 - w.bodyPivot.position.y) * Math.min(1, dt * 12);
           w.phase += dt * 4.5;
           w.leftLeg.rotation.x = 0;
           w.rightLeg.rotation.x = 0;
@@ -1451,16 +1622,17 @@
         }
 
         if (idx === 0) {
-          simPlumbob.visible = true;
+          simPlumbob.visible = w.group.visible;
           simPlumbob.position.set(
             w.group.position.x,
-            w.group.position.y + 1.02 + Math.sin(elapsedMs * 0.005) * 0.04,
+            w.group.position.y + (w.activity === "sleeping_in_bed" ? 0.55 : 1.02) + Math.sin(elapsedMs * 0.005) * 0.04,
             w.group.position.z
           );
           simPlumbob.rotation.y += dt * 2.8;
         }
       });
 
+      updateDialogFollowCamera();
       renderer.render(scene, camera);
     }
 
