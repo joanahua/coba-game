@@ -248,8 +248,33 @@
     const roomDoorMap = new Map();
     const walkers = [];
 
+    // Mulai jam 07:30 agar pekerja swasta (08:00) & mahasiswa (09:00) terlihat berangkat
     let simMinutes = 7 * 60 + 30;
     let lastReportedMinute = -1;
+
+    function normalizeRole(tenant, index) {
+      const rawRole = String((tenant && (tenant.role || tenant.occupation || tenant.status)) || "").toLowerCase();
+      if (rawRole.includes("mhs") || rawRole.includes("mahasiswa") || rawRole.includes("kuliah") || rawRole.includes("student")) {
+        return "Mahasiswa";
+      }
+      if (rawRole.includes("swasta") || rawRole.includes("kerja") || rawRole.includes("karyawan") || rawRole.includes("pegawai") || rawRole.includes("worker")) {
+        return "Pekerja Swasta";
+      }
+      // Fallback otomatis jika data penghuni belum mengisi predikat spesifik: selang-seling Mahasiswa & Pekerja Swasta
+      return index % 2 === 0 ? "Pekerja Swasta" : "Mahasiswa";
+    }
+
+    function isOutsideSchedule(role, minutesOfDay) {
+      if (role === "Pekerja Swasta") {
+        // Berangkat bekerja jam 08:00 (480) - 17:00 (1020), pulang ke kos jam 17:00
+        return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
+      }
+      if (role === "Mahasiswa") {
+        // Pergi ke kampus jam 09:00 (540) - 16:00 (960), pulang ke kos jam 16:00
+        return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
+      }
+      return false;
+    }
 
     function getRoomWorldPosition(room) {
       const totalWidth = gameState.colsPerFloor * ROOM_WIDTH;
@@ -317,11 +342,11 @@
 
     function getOutsideSpot(role, index) {
       const spread = ((index % 5) - 2) * 1.45;
-      if (role === "Kerja") {
-        return { x: 2.3 + spread * 0.65, y: 0.08, z: 5.75, lookX: 5.5, lookZ: 7.1 };
+      if (role === "Pekerja Swasta") {
+        return { x: 2.5 + spread * 0.65, y: 0.08, z: 5.75, lookX: 5.5, lookZ: 7.1 };
       }
-      if (role === "Kuliah") {
-        return { x: -2.3 + spread * 0.65, y: 0.08, z: 5.75, lookX: -5.5, lookZ: 7.1 };
+      if (role === "Mahasiswa") {
+        return { x: -2.5 + spread * 0.65, y: 0.08, z: 5.75, lookX: -5.5, lookZ: 7.1 };
       }
       return { x: spread * 0.85, y: 0.08, z: 3.95, lookX: 0, lookZ: 6.2 };
     }
@@ -849,8 +874,15 @@
       gameState.rooms.forEach((room) => {
         if (!room.tenant) return;
         const pos = getRoomWorldPosition(room);
+        const role = normalizeRole(room.tenant, simIndex);
+        room.tenant.role = role;
+
         const charParts = createSimsCharacter(room.tenant.color, simIndex);
-        const startSpot = getActivitySpot(pos, "idle");
+        const currentMins = ((Math.floor(simMinutes) % 1440) + 1440) % 1440;
+        const shouldBeOutside = isOutsideSchedule(role, currentMins);
+        const startSpot = shouldBeOutside
+          ? getOutsideSpot(role, simIndex)
+          : getActivitySpot(pos, "idle");
 
         charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
         scene.add(charParts.group);
@@ -858,9 +890,14 @@
         walkers.push({
           room,
           index: simIndex,
+          role,
           ...charParts,
-          activity: "idle_looking",
-          nextActivity: "working_at_desk",
+          activity: shouldBeOutside
+            ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study")
+            : "idle_looking",
+          nextActivity: shouldBeOutside
+            ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study")
+            : "working_at_desk",
           pathQueue: [],
           lookX: startSpot.lookX,
           lookZ: startSpot.lookZ,
@@ -970,6 +1007,7 @@
       return {
         hour,
         minute,
+        minutesOfDay: totalMins,
         formatted: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
       };
     }
@@ -1024,25 +1062,30 @@
     }
 
     function chooseNextActivity(w, basePos) {
+      const clock = getSimClock();
+      const mins = clock.minutesOfDay;
+      const role = w.role || normalizeRole(w.room && w.room.tenant, w.index);
+      const shouldBeOutside = isOutsideSchedule(role, mins);
       const isOutsideNow = w.activity.startsWith("outside_");
+
       let targetSpot;
 
-      if (isOutsideNow) {
-        const rollBack = Math.random();
-        targetSpot = getActivitySpot(basePos, rollBack < 0.5 ? "desk" : "bed");
-        w.nextActivity = rollBack < 0.5 ? "working_at_desk" : "resting_on_bed";
+      if (shouldBeOutside) {
+        // Sedang dalam jam kerja/kuliah di luar kos
+        targetSpot = getOutsideSpot(role, w.index);
+        w.nextActivity = role === "Pekerja Swasta" ? "outside_work" : "outside_study";
+      } else if (isOutsideNow) {
+        // Jam pulang tercapai (16:00 untuk mahasiswa, 17:00 untuk pekerja swasta): pulang ke kamar kos
+        const rollHome = Math.random();
+        targetSpot = getActivitySpot(basePos, rollHome < 0.55 ? "desk" : "bed");
+        w.nextActivity = rollHome < 0.55 ? "working_at_desk" : "resting_on_bed";
       } else {
+        // Di luar jam kerja/kuliah: aktivitas di dalam kamar kos
         const roll = Math.random();
-        if (roll < 0.38) {
-          const role = (w.room.tenant && w.room.tenant.role) || "Main";
-          targetSpot = getOutsideSpot(role, w.index);
-          if (role === "Kerja") w.nextActivity = "outside_work";
-          else if (role === "Kuliah") w.nextActivity = "outside_study";
-          else w.nextActivity = "outside_hangout";
-        } else if (roll < 0.66) {
+        if (roll < 0.45) {
           targetSpot = getActivitySpot(basePos, "desk");
           w.nextActivity = "working_at_desk";
-        } else if (roll < 0.88) {
+        } else if (roll < 0.8) {
           targetSpot = getActivitySpot(basePos, "bed");
           w.nextActivity = "resting_on_bed";
         } else {
@@ -1053,6 +1096,31 @@
 
       w.pathQueue = buildPathToSpot(w, targetSpot);
       w.activity = "walking_path";
+    }
+
+    function enforceScheduleTransitions(mins) {
+      walkers.forEach((w) => {
+        const role = w.role || normalizeRole(w.room && w.room.tenant, w.index);
+        const base = getRoomWorldPosition(w.room);
+        const shouldBeOutside = isOutsideSchedule(role, mins);
+        const isCurrentlyOutside =
+          w.activity.startsWith("outside_") ||
+          (w.activity === "walking_path" &&
+            (w.nextActivity === "outside_work" || w.nextActivity === "outside_study"));
+
+        if (shouldBeOutside && !isCurrentlyOutside) {
+          const targetSpot = getOutsideSpot(role, w.index);
+          w.nextActivity = role === "Pekerja Swasta" ? "outside_work" : "outside_study";
+          w.pathQueue = buildPathToSpot(w, targetSpot);
+          w.activity = "walking_path";
+        } else if (!shouldBeOutside && isCurrentlyOutside) {
+          // Tepat 16:00 (Mahasiswa) atau 17:00 (Pekerja Swasta) pulang ke kos
+          const targetSpot = getActivitySpot(base, "bed");
+          w.nextActivity = "resting_on_bed";
+          w.pathQueue = buildPathToSpot(w, targetSpot);
+          w.activity = "walking_path";
+        }
+      });
     }
 
     function updateDoors(dt, walkersList) {
@@ -1086,6 +1154,7 @@
       if (simMinutes >= 1440) {
         const wrappedDays = Math.floor(simMinutes / 1440);
         simMinutes %= 1440;
+        enforceScheduleTransitions(Math.floor(simMinutes));
         if (typeof onClockTick === "function") {
           onClockTick({
             clock: getSimClock(),
@@ -1094,6 +1163,7 @@
         }
       } else if (Math.floor(simMinutes) !== lastReportedMinute) {
         lastReportedMinute = Math.floor(simMinutes);
+        enforceScheduleTransitions(lastReportedMinute);
         if (Math.floor(prevSimMinutes) !== lastReportedMinute && typeof onClockTick === "function") {
           onClockTick({
             clock: getSimClock(),
