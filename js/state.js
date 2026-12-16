@@ -4,6 +4,7 @@
   const STORAGE_KEY = "kos_simulator_state_v1";
   const TENANT_NAMES = ["Raka", "Dewi", "Bagas", "Intan", "Fajar", "Sinta", "Yoga", "Citra", "Bima", "Laras"];
   const TENANT_COLORS = [0x38bdf8, 0xf472b6, 0xfacc15, 0x4ade80, 0xc084fc, 0xfb923c];
+  const TENANT_ROLES = ["Kerja", "Kuliah", "Main"];
 
   function createInitialRooms(floors, colsPerFloor) {
     const rooms = [];
@@ -26,7 +27,8 @@
             ? {
                 name: col === 0 ? "Dewi" : "Raka",
                 color: col === 0 ? 0xf472b6 : 0x38bdf8,
-                daysLeft: 6
+                role: col === 0 ? "Kuliah" : "Kerja",
+                daysLeft: 30
               }
             : null
         });
@@ -118,7 +120,20 @@
       gameState.showRoof = parsed.showRoof !== undefined ? Boolean(parsed.showRoof) : true;
       gameState.selectedRoomId = Number(parsed.selectedRoomId) || parsed.rooms[0].id;
       gameState.detailOpen = Boolean(parsed.detailOpen);
-      gameState.rooms = parsed.rooms;
+      gameState.rooms = parsed.rooms.map((r, idx) => {
+        const tenant = r.tenant
+          ? Object.assign(
+              {
+                name: TENANT_NAMES[idx % TENANT_NAMES.length],
+                color: TENANT_COLORS[idx % TENANT_COLORS.length],
+                role: TENANT_ROLES[idx % TENANT_ROLES.length],
+                daysLeft: 30
+              },
+              r.tenant
+            )
+          : null;
+        return Object.assign({}, r, { tenant });
+      });
       return true;
     } catch (_) {
       return false;
@@ -187,8 +202,11 @@
 
     const name = TENANT_NAMES[Math.floor(Math.random() * TENANT_NAMES.length)];
     const color = TENANT_COLORS[Math.floor(Math.random() * TENANT_COLORS.length)];
-    room.tenant = { name, color, daysLeft: 7 };
-    gameState.cash += getRoomRent(room);
+    const role = TENANT_ROLES[Math.floor(Math.random() * TENANT_ROLES.length)];
+
+    room.tenant = { name, color, role, daysLeft: 30 };
+    // Uang masuk awal saat kontrak bulanan dimulai (35% dari sewa bulanan)
+    gameState.cash += Math.round(getRoomRent(room) * 0.35);
 
     saveDailyProgress();
     return true;
@@ -221,20 +239,28 @@
 
   function advanceDay() {
     gameState.day += 1;
-    gameState.cash -= 120000;
     gameState.weather = gameState.day % 3 === 0 ? "Rainy" : "Sunny";
+
+    let dailyIncome = 0;
+    const dailyOverhead = 65000;
 
     gameState.rooms.forEach((room) => {
       if (room.tenant) {
-        room.condition = Math.max(0, room.condition - 4);
+        room.condition = Math.max(0, room.condition - 2);
+        // Setoran harian per penghuni dari siklus bulanan (30 hari) + bonus aktifitas
+        const monthlyRent = getRoomRent(room);
+        dailyIncome += Math.round(monthlyRent / 30);
+
         room.tenant.daysLeft -= 1;
         if (room.tenant.daysLeft <= 0) {
-          gameState.cash += getRoomRent(room);
-          room.tenant.daysLeft = 7;
+          // Perpanjangan siklus bulanan 30 hari berikutnya
+          dailyIncome += Math.round(monthlyRent * 0.4);
+          room.tenant.daysLeft = 30;
         }
       }
     });
 
+    gameState.cash += dailyIncome - dailyOverhead;
     saveDailyProgress();
   }
 
