@@ -77,13 +77,11 @@
       const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.72 });
       const flowerColors = [0xf43f5e, 0xfbbf24, 0xc084fc, 0x38bdf8];
 
-      // Main lawn base
       const ground = new THREE.Mesh(new THREE.BoxGeometry(36, 0.6, 28), lawnMat);
       ground.position.set(0, -0.3, 1.2);
       ground.receiveShadow = true;
       yardGroup.add(ground);
 
-      // Garden flowerbeds & stepping stones in front yard
       const gardenBedLeft = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 1.7), lushLawnMat);
       gardenBedLeft.position.set(-4.6, 0.04, 3.3);
       gardenBedLeft.receiveShadow = true;
@@ -94,7 +92,6 @@
       gardenBedRight.receiveShadow = true;
       yardGroup.add(gardenBedRight);
 
-      // Stepping stones path from front door to road
       for (let i = 0; i < 4; i += 1) {
         const stone = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.45), stoneMat);
         stone.position.set(0, 0.025, 2.2 + i * 0.72);
@@ -102,7 +99,6 @@
         yardGroup.add(stone);
       }
 
-      // Decorative flowers & bushes
       for (let i = 0; i < 16; i += 1) {
         const isLeft = i < 8;
         const bx = isLeft ? -6.0 + (i % 4) * 0.9 : 3.3 + (i % 4) * 0.9;
@@ -125,7 +121,6 @@
         yardGroup.add(flower);
       }
 
-      // Stylized trees on left & right of kos
       const treeCoords = [
         [-6.9, 0.5, 1.15],
         [6.9, 0.4, 1.25],
@@ -153,9 +148,8 @@
         yardGroup.add(tree);
       });
 
-      // White picket/modern garden fence on sides & front edge
       for (let x = -7.5; x <= 7.5; x += 0.9) {
-        if (Math.abs(x) < 0.8) continue; // front gate opening
+        if (Math.abs(x) < 0.8) continue;
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.65, 0.1), fenceMat);
         post.position.set(x, 0.325, 4.35);
         post.castShadow = true;
@@ -171,7 +165,6 @@
       railRight.castShadow = true;
       yardGroup.add(railRight);
 
-      // Front street & dashed center line
       const road = new THREE.Mesh(new THREE.BoxGeometry(36, 0.08, 2.5), roadMat);
       road.position.set(0, 0.04, 6.2);
       road.receiveShadow = true;
@@ -194,7 +187,7 @@
     scene.add(wallsGroup);
     scene.add(roofGroup);
 
-    // Room selection Plumbob (green Sims diamond)
+    // Room selection Plumbob
     const plumbob = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.32, 0),
       new THREE.MeshStandardMaterial({
@@ -208,7 +201,7 @@
     plumbob.scale.set(0.85, 1.45, 0.85);
     scene.add(plumbob);
 
-    // Active sim Plumbob (cyan/emerald above active character)
+    // Active sim Plumbob
     const simPlumbob = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.14, 0),
       new THREE.MeshStandardMaterial({
@@ -298,13 +291,39 @@
       const totalWidth = gameState.colsPerFloor * ROOM_WIDTH + 0.5;
       const totalDepth = ROOM_DEPTH + 0.9;
 
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62 });
-      const partitionMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 });
+      // Semi-transparent walls & doors so interior furniture and residents remain clearly visible
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false
+      });
+      const partitionMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.5,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false
+      });
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: 0x92400e,
+        roughness: 0.5,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false
+      });
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false
+      });
+
       const slabMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 });
       const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.62 });
       const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.6 });
-      const doorMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.68 });
-      const frameMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
       const bedFrameMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
       const deskMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
       const pillowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
@@ -330,19 +349,15 @@
         // Rear wall
         const backWall = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, wallHeight, 0.18), wallMat);
         backWall.position.set(0, floorY + 0.22 + wallHeight / 2, 0.2 - ROOM_DEPTH / 2);
-        backWall.castShadow = true;
-        backWall.receiveShadow = true;
         wallsGroup.add(backWall);
 
         // Left & right side walls
         const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallHeight, ROOM_DEPTH), wallMat);
         leftWall.position.set(-totalWidth / 2 + 0.09, floorY + 0.22 + wallHeight / 2, 0.2);
-        leftWall.castShadow = true;
         wallsGroup.add(leftWall);
 
         const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallHeight, ROOM_DEPTH), wallMat);
         rightWall.position.set(totalWidth / 2 - 0.09, floorY + 0.22 + wallHeight / 2, 0.2);
-        rightWall.castShadow = true;
         wallsGroup.add(rightWall);
 
         // Partition walls between rooms
@@ -353,11 +368,10 @@
             partitionMat
           );
           divWall.position.set(px, floorY + 0.22 + (wallHeight - 0.02) / 2, 0.2);
-          divWall.castShadow = true;
           wallsGroup.add(divWall);
         }
 
-        // Enclosed rooms with doorway, window trim, & detailed furniture
+        // Enclosed rooms with semi-transparent doorway & furniture
         for (let col = 0; col < gameState.colsPerFloor; col += 1) {
           const room = gameState.rooms.find((r) => r.floor === floor && r.col === col);
           if (!room) continue;
@@ -378,7 +392,6 @@
           buildingGroup.add(floorMesh);
           roomHitMeshes.push(floorMesh);
 
-          // Decorative rug inside room
           const rug = new THREE.Mesh(
             new THREE.BoxGeometry(1.15, 0.02, 0.85),
             new THREE.MeshStandardMaterial({ color: room.level >= 2 ? 0x38bdf8 : 0xfbbf24, roughness: 0.9 })
@@ -396,7 +409,6 @@
             partitionMat
           );
           frontLeft.position.set(pos.x - doorWidth / 2 - sideWidth / 2, pos.y + (wallHeight - 0.02) / 2, frontZ);
-          frontLeft.castShadow = true;
           wallsGroup.add(frontLeft);
 
           const frontRight = new THREE.Mesh(
@@ -404,7 +416,6 @@
             partitionMat
           );
           frontRight.position.set(pos.x + doorWidth / 2 + sideWidth / 2, pos.y + (wallHeight - 0.02) / 2, frontZ);
-          frontRight.castShadow = true;
           wallsGroup.add(frontRight);
 
           const lintel = new THREE.Mesh(
@@ -412,7 +423,6 @@
             partitionMat
           );
           lintel.position.set(pos.x, pos.y + (wallHeight - 0.02) - 0.21, frontZ);
-          lintel.castShadow = true;
           wallsGroup.add(lintel);
 
           const doorFrame = new THREE.Mesh(
@@ -427,10 +437,9 @@
             doorMat
           );
           door.position.set(pos.x, pos.y + (wallHeight - 0.46) / 2, frontZ);
-          door.castShadow = true;
           wallsGroup.add(door);
 
-          // Layered bed (frame + mattress + duvet + pillow)
+          // Layered bed
           const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, 1.12), bedFrameMat);
           bedFrame.position.set(pos.x - 0.48, pos.y + 0.1, pos.z - 0.25);
           bedFrame.castShadow = true;
