@@ -115,6 +115,21 @@
       };
     }
 
+    function getActivitySpot(basePos, spotType) {
+      if (spotType === "desk") {
+        return { x: basePos.x + 0.56, z: basePos.z - 0.12, lookX: basePos.x + 0.56, lookZ: basePos.z - 0.52 };
+      }
+      if (spotType === "bed") {
+        return { x: basePos.x - 0.48, z: basePos.z + 0.42, lookX: basePos.x - 0.48, lookZ: basePos.z - 0.25 };
+      }
+      return {
+        x: basePos.x + (Math.random() * 0.5 - 0.25),
+        z: basePos.z + 0.25 + (Math.random() * 0.35 - 0.175),
+        lookX: basePos.x,
+        lookZ: basePos.z + 0.9
+      };
+    }
+
     function clearGroup(group) {
       while (group.children.length > 0) {
         group.remove(group.children[0]);
@@ -137,6 +152,8 @@
       const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65 });
       const doorMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.7 });
       const deskMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.75 });
+      const pillowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+      const laptopMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
 
       for (let floor = 0; floor < gameState.floors; floor += 1) {
         const floorY = floor * FLOOR_HEIGHT;
@@ -256,22 +273,39 @@
           door.castShadow = true;
           wallsGroup.add(door);
 
-          // Bed & study desk inside room
+          // Bed + pillow inside room
           const bed = new THREE.Mesh(
-            new THREE.BoxGeometry(0.95, 0.26, 1.1),
+            new THREE.BoxGeometry(0.95, 0.24, 1.08),
             new THREE.MeshStandardMaterial({ color: room.level >= 2 ? 0x0284c7 : 0x64748b })
           );
-          bed.position.set(pos.x - 0.48, pos.y + 0.16, pos.z - 0.25);
+          bed.position.set(pos.x - 0.48, pos.y + 0.15, pos.z - 0.25);
           bed.castShadow = true;
           buildingGroup.add(bed);
 
+          const pillow = new THREE.Mesh(
+            new THREE.BoxGeometry(0.45, 0.08, 0.24),
+            pillowMat
+          );
+          pillow.position.set(pos.x - 0.48, pos.y + 0.3, pos.z - 0.62);
+          pillow.castShadow = true;
+          buildingGroup.add(pillow);
+
+          // Study desk + mini laptop/book inside room
           const desk = new THREE.Mesh(
-            new THREE.BoxGeometry(0.58, 0.36, 0.46),
+            new THREE.BoxGeometry(0.62, 0.34, 0.46),
             deskMat
           );
-          desk.position.set(pos.x + 0.56, pos.y + 0.21, pos.z - 0.52);
+          desk.position.set(pos.x + 0.56, pos.y + 0.2, pos.z - 0.52);
           desk.castShadow = true;
           buildingGroup.add(desk);
+
+          const laptop = new THREE.Mesh(
+            new THREE.BoxGeometry(0.24, 0.03, 0.18),
+            laptopMat
+          );
+          laptop.position.set(pos.x + 0.56, pos.y + 0.385, pos.z - 0.5);
+          laptop.castShadow = true;
+          buildingGroup.add(laptop);
         }
       }
 
@@ -289,6 +323,76 @@
       roofGroup.visible = gameState.showRoof;
     }
 
+    function createRealisticCharacter(shirtHex) {
+      const group = new THREE.Group();
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.65 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 });
+
+      const torso = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.32, 0.18),
+        shirtMat
+      );
+      torso.position.y = 0.38;
+      torso.castShadow = true;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.66, 0);
+
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.22, 0.22),
+        skinMat
+      );
+      head.castShadow = true;
+      headGroup.add(head);
+
+      const hair = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.08, 0.24),
+        hairMat
+      );
+      hair.position.y = 0.12;
+      hair.castShadow = true;
+      headGroup.add(hair);
+
+      const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.02), eyeMat);
+      leftEye.position.set(-0.055, 0.01, 0.115);
+      headGroup.add(leftEye);
+
+      const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.02), eyeMat);
+      rightEye.position.set(0.055, 0.01, 0.115);
+      headGroup.add(rightEye);
+
+      group.add(headGroup);
+
+      const armGeo = new THREE.BoxGeometry(0.08, 0.28, 0.08);
+      const leftArm = new THREE.Mesh(armGeo, shirtMat);
+      leftArm.position.set(-0.2, 0.4, 0);
+      leftArm.castShadow = true;
+      group.add(leftArm);
+
+      const rightArm = new THREE.Mesh(armGeo, shirtMat);
+      rightArm.position.set(0.2, 0.4, 0);
+      rightArm.castShadow = true;
+      group.add(rightArm);
+
+      const legGeo = new THREE.BoxGeometry(0.1, 0.22, 0.1);
+      const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+      leftLeg.position.set(-0.08, 0.11, 0);
+      leftLeg.castShadow = true;
+      group.add(leftLeg);
+
+      const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+      rightLeg.position.set(0.08, 0.11, 0);
+      rightLeg.castShadow = true;
+      group.add(rightLeg);
+
+      return { group, headGroup, leftArm, rightArm, leftLeg, rightLeg };
+    }
+
     function rebuildWalkers() {
       walkers.forEach((w) => scene.remove(w.group));
       walkers.length = 0;
@@ -296,34 +400,23 @@
       gameState.rooms.forEach((room) => {
         if (!room.tenant) return;
         const pos = getRoomWorldPosition(room);
-        const group = new THREE.Group();
+        const charParts = createRealisticCharacter(room.tenant.color);
+        const startSpot = getActivitySpot(pos, "idle");
 
-        const body = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.15, 0.17, 0.48, 10),
-          new THREE.MeshStandardMaterial({ color: room.tenant.color })
-        );
-        body.position.y = 0.24;
-        body.castShadow = true;
-        group.add(body);
-
-        const head = new THREE.Mesh(
-          new THREE.SphereGeometry(0.15, 12, 12),
-          new THREE.MeshStandardMaterial({ color: 0xfde68a })
-        );
-        head.position.y = 0.62;
-        head.castShadow = true;
-        group.add(head);
-
-        group.position.set(pos.x, pos.y, pos.z + 0.15);
-        scene.add(group);
+        charParts.group.position.set(startSpot.x, pos.y, startSpot.z);
+        scene.add(charParts.group);
 
         walkers.push({
           room,
-          group,
-          tx: pos.x,
-          tz: pos.z + 0.15,
+          ...charParts,
+          activity: "idle_looking",
+          nextActivity: "desk",
+          tx: startSpot.x,
+          tz: startSpot.z,
+          lookX: startSpot.lookX,
+          lookZ: startSpot.lookZ,
           phase: Math.random() * 6,
-          wait: 0.6 + Math.random() * 1.2
+          timer: 1.0 + Math.random() * 1.4
         });
       });
     }
@@ -492,6 +585,33 @@
       renderer.setSize(w, h);
     }
 
+    function chooseNextSpot(w, basePos) {
+      const roll = Math.random();
+      if (roll < 0.42) {
+        w.nextActivity = "working_at_desk";
+        const spot = getActivitySpot(basePos, "desk");
+        w.tx = spot.x;
+        w.tz = spot.z;
+        w.lookX = spot.lookX;
+        w.lookZ = spot.lookZ;
+      } else if (roll < 0.75) {
+        w.nextActivity = "resting_on_bed";
+        const spot = getActivitySpot(basePos, "bed");
+        w.tx = spot.x;
+        w.tz = spot.z;
+        w.lookX = spot.lookX;
+        w.lookZ = spot.lookZ;
+      } else {
+        w.nextActivity = "idle_looking";
+        const spot = getActivitySpot(basePos, "idle");
+        w.tx = spot.x;
+        w.tz = spot.z;
+        w.lookX = spot.lookX;
+        w.lookZ = spot.lookZ;
+      }
+      w.activity = "walking";
+    }
+
     function updateFrame(dt, elapsedMs) {
       if (isDescending) {
         descentProgress = Math.min(1, descentProgress + dt * 0.55);
@@ -532,23 +652,77 @@
 
       walkers.forEach((w) => {
         const base = getRoomWorldPosition(w.room);
-        const dx = w.tx - w.group.position.x;
-        const dz = w.tz - w.group.position.z;
-        const dist = Math.hypot(dx, dz);
 
-        if (dist > 0.04) {
-          const step = Math.min(dist, 1.1 * dt);
-          w.group.position.x += (dx / dist) * step;
-          w.group.position.z += (dz / dist) * step;
-          w.phase += dt * 10;
-          w.group.position.y = base.y + Math.abs(Math.sin(w.phase)) * 0.05;
-        } else {
+        if (w.activity === "walking") {
+          const dx = w.tx - w.group.position.x;
+          const dz = w.tz - w.group.position.z;
+          const dist = Math.hypot(dx, dz);
+
+          if (dist > 0.04) {
+            const step = Math.min(dist, 1.05 * dt);
+            w.group.position.x += (dx / dist) * step;
+            w.group.position.z += (dz / dist) * step;
+            w.group.rotation.y = Math.atan2(dx, dz);
+            w.phase += dt * 11;
+
+            const swing = Math.sin(w.phase) * 0.55;
+            w.leftLeg.rotation.x = swing;
+            w.rightLeg.rotation.x = -swing;
+            w.leftArm.rotation.x = -swing * 0.75;
+            w.rightArm.rotation.x = swing * 0.75;
+            w.headGroup.rotation.x = 0;
+            w.headGroup.rotation.y = 0;
+            w.group.position.y = base.y + Math.abs(Math.cos(w.phase)) * 0.03;
+          } else {
+            w.group.position.x = w.tx;
+            w.group.position.z = w.tz;
+            w.group.position.y = base.y;
+            w.group.rotation.y = Math.atan2(w.lookX - w.group.position.x, w.lookZ - w.group.position.z);
+            w.activity = w.nextActivity;
+            w.timer = 2.2 + Math.random() * 2.8;
+          }
+        } else if (w.activity === "working_at_desk") {
+          w.phase += dt * 14;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
           w.group.position.y = base.y;
-          w.wait -= dt;
-          if (w.wait <= 0) {
-            w.tx = base.x + (Math.random() * 1.1 - 0.55);
-            w.tz = base.z + (Math.random() * 0.9 - 0.45);
-            w.wait = 1.0 + Math.random() * 1.6;
+          w.headGroup.rotation.x = 0.28 + Math.sin(w.phase * 0.25) * 0.05;
+          w.headGroup.rotation.y = 0;
+          w.leftArm.rotation.x = -0.95 + Math.sin(w.phase) * 0.22;
+          w.rightArm.rotation.x = -0.95 + Math.cos(w.phase) * 0.22;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextSpot(w, base);
+          }
+        } else if (w.activity === "resting_on_bed") {
+          w.phase += dt * 3;
+          w.leftLeg.rotation.x = -0.15;
+          w.rightLeg.rotation.x = 0.1;
+          w.leftArm.rotation.x = 0.15;
+          w.rightArm.rotation.x = -0.15;
+          w.group.position.y = base.y - 0.03 + Math.sin(w.phase) * 0.015;
+          w.headGroup.rotation.x = 0.15;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.5) * 0.25;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextSpot(w, base);
+          }
+        } else {
+          // idle_looking
+          w.phase += dt * 4;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.leftArm.rotation.x = Math.sin(w.phase * 0.5) * 0.08;
+          w.rightArm.rotation.x = -Math.sin(w.phase * 0.5) * 0.08;
+          w.group.position.y = base.y;
+          w.headGroup.rotation.x = 0;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.7) * 0.45;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextSpot(w, base);
           }
         }
       });
