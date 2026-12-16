@@ -34,7 +34,6 @@
     renderer.toneMappingExposure = 1.06;
     container.appendChild(renderer.domElement);
 
-    // Lighting setup (Sims-style bright daylight + soft shadows)
     const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x4d7c0f, 1.05);
     scene.add(hemiLight);
 
@@ -57,7 +56,6 @@
     rimLight.position.set(-10, 8, -10);
     scene.add(rimLight);
 
-    // Yard, garden, fence, and street
     const yardGroup = new THREE.Group();
     scene.add(yardGroup);
 
@@ -179,7 +177,6 @@
 
     buildYardAndSurroundings();
 
-    // Building groups
     const buildingGroup = new THREE.Group();
     const wallsGroup = new THREE.Group();
     const roofGroup = new THREE.Group();
@@ -187,7 +184,6 @@
     scene.add(wallsGroup);
     scene.add(roofGroup);
 
-    // Room selection Plumbob
     const plumbob = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.32, 0),
       new THREE.MeshStandardMaterial({
@@ -201,7 +197,6 @@
     plumbob.scale.set(0.85, 1.45, 0.85);
     scene.add(plumbob);
 
-    // Active sim Plumbob
     const simPlumbob = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.14, 0),
       new THREE.MeshStandardMaterial({
@@ -214,7 +209,6 @@
     simPlumbob.scale.set(0.85, 1.4, 0.85);
     scene.add(simPlumbob);
 
-    // Sky clouds
     const clouds = [];
     for (let i = 0; i < 7; i += 1) {
       const cloudGroup = new THREE.Group();
@@ -230,7 +224,6 @@
       clouds.push(cloudGroup);
     }
 
-    // Rain streaks for Rainy weather
     const rainCount = 140;
     const rainPositions = new Float32Array(rainCount * 3);
     for (let i = 0; i < rainCount; i += 1) {
@@ -260,15 +253,30 @@
       };
     }
 
+    function getOutsideSpot(role, index) {
+      const spread = ((index % 5) - 2) * 1.55;
+      if (role === "Kerja") {
+        // Area kerja / jalan depan kanan
+        return { x: 2.2 + spread * 0.7, y: 0.08, z: 4.95, lookX: 5.0, lookZ: 5.5 };
+      }
+      if (role === "Kuliah") {
+        // Area kuliah / jalan depan kiri
+        return { x: -2.2 + spread * 0.7, y: 0.08, z: 4.95, lookX: -5.0, lookZ: 5.5 };
+      }
+      // Main / santai di halaman & sekitar taman
+      return { x: spread * 0.9, y: 0.08, z: 3.55, lookX: 0, lookZ: 5.5 };
+    }
+
     function getActivitySpot(basePos, spotType) {
       if (spotType === "desk") {
-        return { x: basePos.x + 0.56, z: basePos.z - 0.12, lookX: basePos.x + 0.56, lookZ: basePos.z - 0.52 };
+        return { x: basePos.x + 0.56, y: basePos.y, z: basePos.z - 0.12, lookX: basePos.x + 0.56, lookZ: basePos.z - 0.52 };
       }
       if (spotType === "bed") {
-        return { x: basePos.x - 0.48, z: basePos.z + 0.44, lookX: basePos.x - 0.48, lookZ: basePos.z - 0.25 };
+        return { x: basePos.x - 0.48, y: basePos.y, z: basePos.z + 0.44, lookX: basePos.x - 0.48, lookZ: basePos.z - 0.25 };
       }
       return {
         x: basePos.x + (Math.random() * 0.45 - 0.225),
+        y: basePos.y,
         z: basePos.z + 0.28 + (Math.random() * 0.3 - 0.15),
         lookX: basePos.x,
         lookZ: basePos.z + 1.0
@@ -291,7 +299,6 @@
       const totalWidth = gameState.colsPerFloor * ROOM_WIDTH + 0.5;
       const totalDepth = ROOM_DEPTH + 0.9;
 
-      // Semi-transparent walls & doors so interior furniture and residents remain clearly visible
       const wallMat = new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
         roughness: 0.45,
@@ -339,19 +346,16 @@
         const floorY = floor * FLOOR_HEIGHT;
         const wallHeight = FLOOR_HEIGHT - 0.22;
 
-        // Floor slab
         const slab = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, 0.22, totalDepth), slabMat);
         slab.position.set(0, floorY + 0.11, 0.2);
         slab.castShadow = true;
         slab.receiveShadow = true;
         buildingGroup.add(slab);
 
-        // Rear wall
         const backWall = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, wallHeight, 0.18), wallMat);
         backWall.position.set(0, floorY + 0.22 + wallHeight / 2, 0.2 - ROOM_DEPTH / 2);
         wallsGroup.add(backWall);
 
-        // Left & right side walls
         const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallHeight, ROOM_DEPTH), wallMat);
         leftWall.position.set(-totalWidth / 2 + 0.09, floorY + 0.22 + wallHeight / 2, 0.2);
         wallsGroup.add(leftWall);
@@ -360,7 +364,6 @@
         rightWall.position.set(totalWidth / 2 - 0.09, floorY + 0.22 + wallHeight / 2, 0.2);
         wallsGroup.add(rightWall);
 
-        // Partition walls between rooms
         for (let col = 0; col <= gameState.colsPerFloor; col += 1) {
           const px = -totalWidth / 2 + 0.25 + col * ROOM_WIDTH;
           const divWall = new THREE.Mesh(
@@ -371,7 +374,6 @@
           wallsGroup.add(divWall);
         }
 
-        // Enclosed rooms with semi-transparent doorway & furniture
         for (let col = 0; col < gameState.colsPerFloor; col += 1) {
           const room = gameState.rooms.find((r) => r.floor === floor && r.col === col);
           if (!room) continue;
@@ -439,7 +441,6 @@
           door.position.set(pos.x, pos.y + (wallHeight - 0.46) / 2, frontZ);
           wallsGroup.add(door);
 
-          // Layered bed
           const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, 1.12), bedFrameMat);
           bedFrame.position.set(pos.x - 0.48, pos.y + 0.1, pos.z - 0.25);
           bedFrame.castShadow = true;
@@ -458,7 +459,6 @@
           pillow.castShadow = true;
           buildingGroup.add(pillow);
 
-          // Study desk + glowing laptop
           const desk = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.34, 0.48), deskMat);
           desk.position.set(pos.x + 0.56, pos.y + 0.2, pos.z - 0.52);
           desk.castShadow = true;
@@ -476,7 +476,6 @@
         }
       }
 
-      // Roof above top floor with trim
       const topY = gameState.floors * FLOOR_HEIGHT + 0.12;
       const roof = new THREE.Mesh(
         new THREE.BoxGeometry(totalWidth + 0.28, 0.26, totalDepth + 0.24),
@@ -585,30 +584,32 @@
         if (!room.tenant) return;
         const pos = getRoomWorldPosition(room);
         const charParts = createSimsCharacter(room.tenant.color, simIndex);
-        simIndex += 1;
         const startSpot = getActivitySpot(pos, "idle");
 
-        charParts.group.position.set(startSpot.x, pos.y, startSpot.z);
+        charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
         scene.add(charParts.group);
 
         walkers.push({
           room,
+          index: simIndex,
           ...charParts,
           activity: "idle_looking",
           nextActivity: "desk",
           tx: startSpot.x,
+          ty: startSpot.y,
           tz: startSpot.z,
           lookX: startSpot.lookX,
           lookZ: startSpot.lookZ,
           phase: Math.random() * 6,
-          timer: 1.0 + Math.random() * 1.4
+          timer: 1.0 + Math.random() * 1.3
         });
+
+        simIndex += 1;
       });
 
       simPlumbob.visible = walkers.length > 0;
     }
 
-    // Camera zoom-only controller (no orbit behind the house)
     let zoomFactor = 1.0;
     let isDescending = false;
     let descentProgress = 0;
@@ -683,7 +684,6 @@
       }
     }, { passive: true });
 
-    // Room raycast selection
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     container.addEventListener("click", (e) => {
@@ -775,31 +775,65 @@
       renderer.setSize(w, h);
     }
 
-    function chooseNextSpot(w, basePos) {
+    function chooseNextActivity(w, basePos) {
+      const isOutsideNow = w.activity.startsWith("outside_") || w.activity === "returning_home";
+      if (isOutsideNow) {
+        // Balik menyang kamar sawise kerja/kuliah/main
+        const spot = getActivitySpot(basePos, "idle");
+        w.nextActivity = "idle_looking";
+        w.tx = spot.x;
+        w.ty = spot.y;
+        w.tz = spot.z;
+        w.lookX = spot.lookX;
+        w.lookZ = spot.lookZ;
+        w.activity = "walking_to_spot";
+        return;
+      }
+
       const roll = Math.random();
-      if (roll < 0.42) {
+      if (roll < 0.35) {
+        // Keluar kos untuk kerja, kuliah, atau main sesuai role penghuni
+        const role = (w.room.tenant && w.room.tenant.role) || "Main";
+        const outSpot = getOutsideSpot(role, w.index);
+        w.tx = outSpot.x;
+        w.ty = outSpot.y;
+        w.tz = outSpot.z;
+        w.lookX = outSpot.lookX;
+        w.lookZ = outSpot.lookZ;
+
+        if (role === "Kerja") w.nextActivity = "outside_work";
+        else if (role === "Kuliah") w.nextActivity = "outside_study";
+        else w.nextActivity = "outside_hangout";
+
+        w.activity = "walking_to_spot";
+      } else if (roll < 0.62) {
         w.nextActivity = "working_at_desk";
         const spot = getActivitySpot(basePos, "desk");
         w.tx = spot.x;
+        w.ty = spot.y;
         w.tz = spot.z;
         w.lookX = spot.lookX;
         w.lookZ = spot.lookZ;
-      } else if (roll < 0.75) {
+        w.activity = "walking_to_spot";
+      } else if (roll < 0.84) {
         w.nextActivity = "resting_on_bed";
         const spot = getActivitySpot(basePos, "bed");
         w.tx = spot.x;
+        w.ty = spot.y;
         w.tz = spot.z;
         w.lookX = spot.lookX;
         w.lookZ = spot.lookZ;
+        w.activity = "walking_to_spot";
       } else {
         w.nextActivity = "idle_looking";
         const spot = getActivitySpot(basePos, "idle");
         w.tx = spot.x;
+        w.ty = spot.y;
         w.tz = spot.z;
         w.lookX = spot.lookX;
         w.lookZ = spot.lookZ;
+        w.activity = "walking_to_spot";
       }
-      w.activity = "walking";
     }
 
     function updateFrame(dt, elapsedMs) {
@@ -843,47 +877,77 @@
       walkers.forEach((w, idx) => {
         const base = getRoomWorldPosition(w.room);
 
-        if (w.activity === "walking") {
+        if (w.activity === "walking_to_spot") {
           const dx = w.tx - w.group.position.x;
+          const dy = w.ty - w.group.position.y;
           const dz = w.tz - w.group.position.z;
-          const dist = Math.hypot(dx, dz);
+          const distXZ = Math.hypot(dx, dz);
 
-          if (dist > 0.04) {
-            const step = Math.min(dist, 1.05 * dt);
-            w.group.position.x += (dx / dist) * step;
-            w.group.position.z += (dz / dist) * step;
-            w.group.rotation.y = Math.atan2(dx, dz);
-            w.phase += dt * 11;
+          if (distXZ > 0.05 || Math.abs(dy) > 0.05) {
+            const speed = 1.65;
+            const step = Math.min(Math.hypot(dx, dy, dz), speed * dt);
+            const totalDist = Math.max(0.0001, Math.hypot(dx, dy, dz));
+            w.group.position.x += (dx / totalDist) * step;
+            w.group.position.y += (dy / totalDist) * step;
+            w.group.position.z += (dz / totalDist) * step;
 
-            const swing = Math.sin(w.phase) * 0.55;
+            if (distXZ > 0.01) {
+              w.group.rotation.y = Math.atan2(dx, dz);
+            }
+
+            w.phase += dt * 12;
+            const swing = Math.sin(w.phase) * 0.58;
             w.leftLeg.rotation.x = swing;
             w.rightLeg.rotation.x = -swing;
-            w.leftArm.rotation.x = -swing * 0.75;
-            w.rightArm.rotation.x = swing * 0.75;
+            w.leftArm.rotation.x = -swing * 0.78;
+            w.rightArm.rotation.x = swing * 0.78;
             w.headGroup.rotation.x = 0;
             w.headGroup.rotation.y = 0;
-            w.group.position.y = base.y + Math.abs(Math.cos(w.phase)) * 0.03;
           } else {
-            w.group.position.x = w.tx;
-            w.group.position.z = w.tz;
-            w.group.position.y = base.y;
+            w.group.position.set(w.tx, w.ty, w.tz);
             w.group.rotation.y = Math.atan2(w.lookX - w.group.position.x, w.lookZ - w.group.position.z);
             w.activity = w.nextActivity;
-            w.timer = 2.2 + Math.random() * 2.8;
+            // Waktu aktivitas dipercepat supaya pergantian kerja/kuliah/main terasa hidup
+            w.timer = 1.8 + Math.random() * 2.0;
           }
-        } else if (w.activity === "working_at_desk") {
+        } else if (w.activity === "working_at_desk" || w.activity === "outside_work") {
           w.phase += dt * 14;
           w.leftLeg.rotation.x = 0;
           w.rightLeg.rotation.x = 0;
-          w.group.position.y = base.y;
-          w.headGroup.rotation.x = 0.28 + Math.sin(w.phase * 0.25) * 0.05;
-          w.headGroup.rotation.y = 0;
-          w.leftArm.rotation.x = -0.95 + Math.sin(w.phase) * 0.22;
-          w.rightArm.rotation.x = -0.95 + Math.cos(w.phase) * 0.22;
+          w.headGroup.rotation.x = 0.25 + Math.sin(w.phase * 0.25) * 0.05;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.2) * 0.15;
+          w.leftArm.rotation.x = -0.9 + Math.sin(w.phase) * 0.24;
+          w.rightArm.rotation.x = -0.9 + Math.cos(w.phase) * 0.24;
 
           w.timer -= dt;
           if (w.timer <= 0) {
-            chooseNextSpot(w, base);
+            chooseNextActivity(w, base);
+          }
+        } else if (w.activity === "outside_study") {
+          w.phase += dt * 9;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.headGroup.rotation.x = 0.2;
+          w.headGroup.rotation.y = 0;
+          w.leftArm.rotation.x = -0.65;
+          w.rightArm.rotation.x = -0.55 + Math.sin(w.phase) * 0.12;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        } else if (w.activity === "outside_hangout") {
+          w.phase += dt * 6;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.leftArm.rotation.x = Math.sin(w.phase) * 0.25;
+          w.rightArm.rotation.x = -Math.sin(w.phase) * 0.25;
+          w.headGroup.rotation.x = -0.05;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.6) * 0.45;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
           }
         } else if (w.activity === "resting_on_bed") {
           w.phase += dt * 3;
@@ -891,27 +955,25 @@
           w.rightLeg.rotation.x = 0.1;
           w.leftArm.rotation.x = 0.15;
           w.rightArm.rotation.x = -0.15;
-          w.group.position.y = base.y - 0.03 + Math.sin(w.phase) * 0.015;
           w.headGroup.rotation.x = 0.15;
           w.headGroup.rotation.y = Math.sin(w.phase * 0.5) * 0.25;
 
           w.timer -= dt;
           if (w.timer <= 0) {
-            chooseNextSpot(w, base);
+            chooseNextActivity(w, base);
           }
         } else {
-          w.phase += dt * 4;
+          w.phase += dt * 4.5;
           w.leftLeg.rotation.x = 0;
           w.rightLeg.rotation.x = 0;
-          w.leftArm.rotation.x = Math.sin(w.phase * 0.5) * 0.08;
-          w.rightArm.rotation.x = -Math.sin(w.phase * 0.5) * 0.08;
-          w.group.position.y = base.y;
+          w.leftArm.rotation.x = Math.sin(w.phase * 0.5) * 0.1;
+          w.rightArm.rotation.x = -Math.sin(w.phase * 0.5) * 0.1;
           w.headGroup.rotation.x = 0;
           w.headGroup.rotation.y = Math.sin(w.phase * 0.7) * 0.45;
 
           w.timer -= dt;
           if (w.timer <= 0) {
-            chooseNextSpot(w, base);
+            chooseNextActivity(w, base);
           }
         }
 
