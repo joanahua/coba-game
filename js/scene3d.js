@@ -8,6 +8,17 @@
   const FLOOR_HEIGHT = 2.25;
   const SIM_MINUTES_PER_REAL_SECOND = 24;
 
+  const SAMPLE_PROFILES = [
+    { name: "Sinta", role: "Mahasiswa", age: 23, origin: "Jakarta" },
+    { name: "Bima", role: "Pekerja Swasta", age: 25, origin: "Semarang" },
+    { name: "Nadia", role: "Mahasiswa", age: 21, origin: "Bandung" },
+    { name: "Raka", role: "Pekerja Swasta", age: 27, origin: "Yogyakarta" },
+    { name: "Ayu", role: "Mahasiswa", age: 22, origin: "Surabaya" },
+    { name: "Dimas", role: "Pekerja Swasta", age: 26, origin: "Solo" },
+    { name: "Tari", role: "Mahasiswa", age: 20, origin: "Malang" },
+    { name: "Fajar", role: "Pekerja Swasta", age: 28, origin: "Bekasi" }
+  ];
+
   function createSceneController(container, gameState, onSelectRoom, onClockTick) {
     if (!global.THREE) {
       throw new Error("Three.js is required to initialize KOS SIMULATOR 3D.");
@@ -36,6 +47,90 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     container.appendChild(renderer.domElement);
+
+    // --- Kotak Dialog Profil Penghuni + Tombol X ---
+    const parentHost = container.parentElement || document.body;
+    if (getComputedStyle(parentHost).position === "static") {
+      parentHost.style.position = "relative";
+    }
+
+    const existingModal = parentHost.querySelector("#kos-tenant-dialog");
+    if (existingModal) {
+      existingModal.remove();
+    }
+
+    const dialogEl = document.createElement("div");
+    dialogEl.id = "kos-tenant-dialog";
+    dialogEl.style.cssText = [
+      "position:absolute",
+      "right:18px",
+      "bottom:18px",
+      "width:240px",
+      "background:rgba(15,23,42,0.92)",
+      "color:#f8fafc",
+      "border:1px solid rgba(148,163,184,0.35)",
+      "border-radius:14px",
+      "padding:14px 16px",
+      "box-shadow:0 16px 36px rgba(2,6,23,0.45)",
+      "backdrop-filter:blur(8px)",
+      "font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
+      "z-index:30",
+      "display:none"
+    ].join(";");
+
+    dialogEl.innerHTML = `
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px;">
+        <div id="kos-tenant-name" style="font-size:17px;font-weight:700;line-height:1.25;color:#ffffff;"></div>
+        <button id="kos-tenant-close" type="button" aria-label="Tutup dialog" style="
+          background:rgba(255,255,255,0.12);
+          color:#f8fafc;
+          border:none;
+          width:26px;
+          height:26px;
+          border-radius:8px;
+          font-size:15px;
+          font-weight:700;
+          line-height:1;
+          cursor:pointer;
+          display:inline-flex;
+          align-items:center;
+          justify-content:center;
+          flex-shrink:0;
+        ">X</button>
+      </div>
+      <div id="kos-tenant-details" style="font-size:13.5px;line-height:1.6;color:#e2e8f0;"></div>
+    `;
+    parentHost.appendChild(dialogEl);
+
+    const dialogNameEl = dialogEl.querySelector("#kos-tenant-name");
+    const dialogDetailsEl = dialogEl.querySelector("#kos-tenant-details");
+    const dialogCloseBtn = dialogEl.querySelector("#kos-tenant-close");
+
+    function closeTenantDialog() {
+      dialogEl.style.display = "none";
+    }
+
+    function openTenantDialog(profile) {
+      if (!profile) return;
+      dialogNameEl.textContent = profile.name;
+      dialogDetailsEl.innerHTML = `
+        <div>${profile.role}</div>
+        <div>${profile.age}th</div>
+        <div>Asal ${profile.origin}</div>
+      `;
+      dialogEl.style.display = "block";
+    }
+
+    dialogCloseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeTenantDialog();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeTenantDialog();
+      }
+    });
 
     const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x4d7c0f, 1.05);
     scene.add(hemiLight);
@@ -244,11 +339,11 @@
     scene.add(rainPoints);
 
     let roomHitMeshes = [];
+    let walkerHitMeshes = [];
     const roomWorldMap = new Map();
     const roomDoorMap = new Map();
     const walkers = [];
 
-    // Mulai jam 07:30 agar pekerja swasta (08:00) & mahasiswa (09:00) terlihat berangkat
     let simMinutes = 7 * 60 + 30;
     let lastReportedMinute = -1;
 
@@ -260,17 +355,24 @@
       if (rawRole.includes("swasta") || rawRole.includes("kerja") || rawRole.includes("karyawan") || rawRole.includes("pegawai") || rawRole.includes("worker")) {
         return "Pekerja Swasta";
       }
-      // Fallback otomatis jika data penghuni belum mengisi predikat spesifik: selang-seling Mahasiswa & Pekerja Swasta
-      return index % 2 === 0 ? "Pekerja Swasta" : "Mahasiswa";
+      const fallback = SAMPLE_PROFILES[index % SAMPLE_PROFILES.length];
+      return fallback ? fallback.role : (index % 2 === 0 ? "Pekerja Swasta" : "Mahasiswa");
+    }
+
+    function buildTenantProfile(tenant, index, role) {
+      const sample = SAMPLE_PROFILES[index % SAMPLE_PROFILES.length];
+      const name = (tenant && (tenant.name || tenant.nama)) || sample.name;
+      const age = (tenant && (tenant.age || tenant.umur)) || sample.age;
+      const rawOrigin = (tenant && (tenant.origin || tenant.asal || tenant.city || tenant.kota)) || sample.origin;
+      const origin = String(rawOrigin).replace(/^asal\s+/i, "");
+      return { name, role, age, origin };
     }
 
     function isOutsideSchedule(role, minutesOfDay) {
       if (role === "Pekerja Swasta") {
-        // Berangkat bekerja jam 08:00 (480) - 17:00 (1020), pulang ke kos jam 17:00
         return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
       }
       if (role === "Mahasiswa") {
-        // Pergi ke kampus jam 09:00 (540) - 16:00 (960), pulang ke kos jam 16:00
         return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
       }
       return false;
@@ -687,8 +789,9 @@
       roofGroup.visible = gameState.showRoof;
     }
 
-    function createSimsCharacter(shirtHex, index) {
+    function createSimsCharacter(shirtHex, index, profile) {
       const group = new THREE.Group();
+      const hitParts = [];
 
       const skinTones = [0xfde68a, 0xfcd34d, 0xd97706, 0xfef3c7];
       const hairColors = [0x1e293b, 0x451a03, 0x7c2d12, 0x334155];
@@ -709,6 +812,7 @@
       torso.position.y = 0.36;
       torso.castShadow = true;
       group.add(torso);
+      hitParts.push(torso);
 
       const headGroup = new THREE.Group();
       headGroup.position.set(0, 0.62, 0);
@@ -716,11 +820,13 @@
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), skinMat);
       head.castShadow = true;
       headGroup.add(head);
+      hitParts.push(head);
 
       const hair = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), hairMat);
       hair.position.y = 0.12;
       hair.castShadow = true;
       headGroup.add(hair);
+      hitParts.push(hair);
 
       const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.034, 0.02), eyeMat);
       leftEye.position.set(-0.052, 0.01, 0.115);
@@ -737,22 +843,26 @@
       leftArm.position.set(-0.19, 0.38, 0);
       leftArm.castShadow = true;
       group.add(leftArm);
+      hitParts.push(leftArm);
 
       const rightArm = new THREE.Mesh(armGeo, shirtMat);
       rightArm.position.set(0.19, 0.38, 0);
       rightArm.castShadow = true;
       group.add(rightArm);
+      hitParts.push(rightArm);
 
       const legGeo = new THREE.BoxGeometry(0.095, 0.19, 0.095);
       const leftLeg = new THREE.Mesh(legGeo, pantsMat);
       leftLeg.position.set(-0.075, 0.105, 0);
       leftLeg.castShadow = true;
       group.add(leftLeg);
+      hitParts.push(leftLeg);
 
       const rightLeg = new THREE.Mesh(legGeo, pantsMat);
       rightLeg.position.set(0.075, 0.105, 0);
       rightLeg.castShadow = true;
       group.add(rightLeg);
+      hitParts.push(rightLeg);
 
       const shoeGeo = new THREE.BoxGeometry(0.1, 0.048, 0.13);
       const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
@@ -763,7 +873,11 @@
       rightShoe.position.set(0.075, 0.024, 0.02);
       group.add(rightShoe);
 
-      return { group, headGroup, leftArm, rightArm, leftLeg, rightLeg };
+      hitParts.forEach((mesh) => {
+        mesh.userData.tenantProfile = profile;
+      });
+
+      return { group, headGroup, leftArm, rightArm, leftLeg, rightLeg, hitParts };
     }
 
     function buildPathToSpot(w, targetSpot) {
@@ -869,15 +983,20 @@
     function rebuildWalkers() {
       walkers.forEach((w) => scene.remove(w.group));
       walkers.length = 0;
+      walkerHitMeshes = [];
 
       let simIndex = 0;
       gameState.rooms.forEach((room) => {
         if (!room.tenant) return;
         const pos = getRoomWorldPosition(room);
         const role = normalizeRole(room.tenant, simIndex);
+        const profile = buildTenantProfile(room.tenant, simIndex, role);
         room.tenant.role = role;
+        room.tenant.name = profile.name;
+        room.tenant.age = profile.age;
+        room.tenant.origin = profile.origin;
 
-        const charParts = createSimsCharacter(room.tenant.color, simIndex);
+        const charParts = createSimsCharacter(room.tenant.color, simIndex, profile);
         const currentMins = ((Math.floor(simMinutes) % 1440) + 1440) % 1440;
         const shouldBeOutside = isOutsideSchedule(role, currentMins);
         const startSpot = shouldBeOutside
@@ -886,11 +1005,13 @@
 
         charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
         scene.add(charParts.group);
+        walkerHitMeshes.push(...charParts.hitParts);
 
         walkers.push({
           room,
           index: simIndex,
           role,
+          profile,
           ...charParts,
           activity: shouldBeOutside
             ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study")
@@ -992,10 +1113,17 @@
       pointer.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(roomHitMeshes);
-      if (hits.length > 0 && hits[0].object.userData.roomId) {
+
+      const personHits = raycaster.intersectObjects(walkerHitMeshes);
+      if (personHits.length > 0 && personHits[0].object.userData.tenantProfile) {
+        openTenantDialog(personHits[0].object.userData.tenantProfile);
+        return;
+      }
+
+      const roomHits = raycaster.intersectObjects(roomHitMeshes);
+      if (roomHits.length > 0 && roomHits[0].object.userData.roomId) {
         if (typeof onSelectRoom === "function") {
-          onSelectRoom(hits[0].object.userData.roomId);
+          onSelectRoom(roomHits[0].object.userData.roomId);
         }
       }
     });
@@ -1071,16 +1199,13 @@
       let targetSpot;
 
       if (shouldBeOutside) {
-        // Sedang dalam jam kerja/kuliah di luar kos
         targetSpot = getOutsideSpot(role, w.index);
         w.nextActivity = role === "Pekerja Swasta" ? "outside_work" : "outside_study";
       } else if (isOutsideNow) {
-        // Jam pulang tercapai (16:00 untuk mahasiswa, 17:00 untuk pekerja swasta): pulang ke kamar kos
         const rollHome = Math.random();
         targetSpot = getActivitySpot(basePos, rollHome < 0.55 ? "desk" : "bed");
         w.nextActivity = rollHome < 0.55 ? "working_at_desk" : "resting_on_bed";
       } else {
-        // Di luar jam kerja/kuliah: aktivitas di dalam kamar kos
         const roll = Math.random();
         if (roll < 0.45) {
           targetSpot = getActivitySpot(basePos, "desk");
@@ -1114,7 +1239,6 @@
           w.pathQueue = buildPathToSpot(w, targetSpot);
           w.activity = "walking_path";
         } else if (!shouldBeOutside && isCurrentlyOutside) {
-          // Tepat 16:00 (Mahasiswa) atau 17:00 (Pekerja Swasta) pulang ke kos
           const targetSpot = getActivitySpot(base, "bed");
           w.nextActivity = "resting_on_bed";
           w.pathQueue = buildPathToSpot(w, targetSpot);
