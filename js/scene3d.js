@@ -217,4 +217,1075 @@
       const cloudGroup = new THREE.Group();
       const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
       const puff1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75 + (i % 3) * 0.15, 1), cloudMat);
-      const puff2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1
+      const puff2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1), cloudMat);
+      puff2.position.set(0.55, -0.08, 0.1);
+      const puff3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 1), cloudMat);
+      puff3.position.set(-0.5, -0.1, -0.05);
+      cloudGroup.add(puff1, puff2, puff3);
+      cloudGroup.position.set(-6 + i * 2.2, 14.0 + (i % 2) * 2.2, -3 + (i % 3) * 1.4);
+      scene.add(cloudGroup);
+      clouds.push(cloudGroup);
+    }
+
+    const rainCount = 140;
+    const rainPositions = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount; i += 1) {
+      rainPositions[i * 3] = (Math.random() - 0.5) * 22;
+      rainPositions[i * 3 + 1] = Math.random() * 15;
+      rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 16 + 1;
+    }
+    const rainGeometry = new THREE.BufferGeometry();
+    rainGeometry.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+    const rainPoints = new THREE.Points(
+      rainGeometry,
+      new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.15, transparent: true, opacity: 0.78 })
+    );
+    rainPoints.visible = false;
+    scene.add(rainPoints);
+
+    let roomHitMeshes = [];
+    const roomWorldMap = new Map();
+    const roomDoorMap = new Map();
+    const walkers = [];
+
+    let simMinutes = 7 * 60 + 30;
+    let lastReportedMinute = -1;
+
+    function getRoomWorldPosition(room) {
+      const totalWidth = gameState.colsPerFloor * ROOM_WIDTH;
+      return {
+        x: -totalWidth / 2 + (room.col + 0.5) * ROOM_WIDTH,
+        y: room.floor * FLOOR_HEIGHT + 0.22,
+        z: 0.0
+      };
+    }
+
+    function getCorridorZ() {
+      return ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45;
+    }
+
+    function getBalconyZ() {
+      return ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH * 0.45;
+    }
+
+    function getActivitySpot(basePos, spotType) {
+      const doorZ = basePos.z + ROOM_DEPTH / 2 - 0.08;
+      if (spotType === "desk") {
+        return {
+          x: basePos.x + 0.56,
+          y: basePos.y,
+          z: basePos.z - 0.12,
+          lookX: basePos.x + 0.56,
+          lookZ: basePos.z - 0.52
+        };
+      }
+      if (spotType === "bed") {
+        return {
+          x: basePos.x - 0.48,
+          y: basePos.y,
+          z: basePos.z + 0.35,
+          lookX: basePos.x - 0.48,
+          lookZ: basePos.z - 0.25
+        };
+      }
+      if (spotType === "door_inside") {
+        return {
+          x: basePos.x,
+          y: basePos.y,
+          z: doorZ - 0.35,
+          lookX: basePos.x,
+          lookZ: doorZ + 0.35
+        };
+      }
+      if (spotType === "door_outside") {
+        return {
+          x: basePos.x,
+          y: basePos.y,
+          z: doorZ + 0.36,
+          lookX: basePos.x,
+          lookZ: doorZ + 1.0
+        };
+      }
+      return {
+        x: basePos.x + (Math.random() * 0.35 - 0.175),
+        y: basePos.y,
+        z: basePos.z + 0.15,
+        lookX: basePos.x,
+        lookZ: doorZ
+      };
+    }
+
+    function getOutsideSpot(role, index) {
+      const spread = ((index % 5) - 2) * 1.45;
+      if (role === "Kerja") {
+        return { x: 2.3 + spread * 0.65, y: 0.08, z: 5.75, lookX: 5.5, lookZ: 7.1 };
+      }
+      if (role === "Kuliah") {
+        return { x: -2.3 + spread * 0.65, y: 0.08, z: 5.75, lookX: -5.5, lookZ: 7.1 };
+      }
+      return { x: spread * 0.85, y: 0.08, z: 3.95, lookX: 0, lookZ: 6.2 };
+    }
+
+    function clearGroup(group) {
+      while (group.children.length > 0) {
+        group.remove(group.children[0]);
+      }
+    }
+
+    function rebuildBuilding() {
+      clearGroup(buildingGroup);
+      clearGroup(wallsGroup);
+      clearGroup(roofGroup);
+      roomHitMeshes = [];
+      roomWorldMap.clear();
+      roomDoorMap.clear();
+
+      const colsWidth = gameState.colsPerFloor * ROOM_WIDTH;
+      const stairX = colsWidth / 2 + 0.85;
+      const totalWidth = colsWidth + 2.2;
+      const frontEdgeZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH;
+      const backEdgeZ = -ROOM_DEPTH / 2;
+      const totalDepth = frontEdgeZ - backEdgeZ + 0.35;
+      const centerZ = (frontEdgeZ + backEdgeZ) / 2;
+
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false
+      });
+      const lowWallMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.62,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      });
+      const partitionMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.5,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false
+      });
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: 0x92400e,
+        roughness: 0.5,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false
+      });
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false
+      });
+      const railingMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.4,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false
+      });
+
+      const slabMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 });
+      const corridorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78 });
+      const balconyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72 });
+      const stepMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.62 });
+      const roofTrimMat = new THREE.MeshStandardMaterial({ color: 0xfef2f2, roughness: 0.6 });
+      const bedFrameMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
+      const deskMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
+      const pillowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+      const laptopMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
+      const screenGlowMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.45,
+        roughness: 0.2
+      });
+
+      const leftBoundX = -colsWidth / 2;
+      const stairStartZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.55;
+      const stairEndZ = -0.25;
+      const stairHoleWidth = 1.65;
+      const stairHoleMinX = stairX - stairHoleWidth / 2;
+      const stairHoleMaxX = stairX + stairHoleWidth / 2;
+      const stairHoleMinZ = stairEndZ - 0.35;
+      const stairHoleMaxZ = stairStartZ + 0.35;
+      const slabCenterX = 0.72;
+      const slabMinX = slabCenterX - totalWidth / 2;
+      const slabMaxX = slabCenterX + totalWidth / 2;
+      const slabMinZ = centerZ - totalDepth / 2;
+      const slabMaxZ = centerZ + totalDepth / 2;
+
+      for (let floor = 0; floor < gameState.floors; floor += 1) {
+        const floorY = floor * FLOOR_HEIGHT;
+        const wallHeight = FLOOR_HEIGHT - 0.22;
+
+        const hasStairOpeningAbove = floor < gameState.floors - 1;
+        if (hasStairOpeningAbove) {
+          const leftW = Math.max(0.1, stairHoleMinX - slabMinX);
+          const leftSlab = new THREE.Mesh(new THREE.BoxGeometry(leftW, 0.22, totalDepth), slabMat);
+          leftSlab.position.set(slabMinX + leftW / 2, floorY + 0.11, centerZ);
+          leftSlab.castShadow = true;
+          leftSlab.receiveShadow = true;
+          buildingGroup.add(leftSlab);
+
+          const rightW = Math.max(0.1, slabMaxX - stairHoleMaxX);
+          const rightSlab = new THREE.Mesh(new THREE.BoxGeometry(rightW, 0.22, totalDepth), slabMat);
+          rightSlab.position.set(stairHoleMaxX + rightW / 2, floorY + 0.11, centerZ);
+          rightSlab.castShadow = true;
+          rightSlab.receiveShadow = true;
+          buildingGroup.add(rightSlab);
+
+          const backD = Math.max(0.1, stairHoleMinZ - slabMinZ);
+          const backSlab = new THREE.Mesh(new THREE.BoxGeometry(stairHoleWidth, 0.22, backD), slabMat);
+          backSlab.position.set(stairX, floorY + 0.11, slabMinZ + backD / 2);
+          backSlab.castShadow = true;
+          backSlab.receiveShadow = true;
+          buildingGroup.add(backSlab);
+
+          const frontD = Math.max(0.1, slabMaxZ - stairHoleMaxZ);
+          const frontSlab = new THREE.Mesh(new THREE.BoxGeometry(stairHoleWidth, 0.22, frontD), slabMat);
+          frontSlab.position.set(stairX, floorY + 0.11, stairHoleMaxZ + frontD / 2);
+          frontSlab.castShadow = true;
+          frontSlab.receiveShadow = true;
+          buildingGroup.add(frontSlab);
+        } else {
+          const slab = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, 0.22, totalDepth), slabMat);
+          slab.position.set(slabCenterX, floorY + 0.11, centerZ);
+          slab.castShadow = true;
+          slab.receiveShadow = true;
+          buildingGroup.add(slab);
+        }
+
+        const corridorStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(colsWidth + 0.35, 0.04, CORRIDOR_DEPTH),
+          corridorMat
+        );
+        corridorStrip.position.set(0, floorY + 0.21, ROOM_DEPTH / 2 + CORRIDOR_DEPTH / 2);
+        corridorStrip.receiveShadow = true;
+        buildingGroup.add(corridorStrip);
+
+        const balconyStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(colsWidth + 0.35, 0.05, BALCONY_DEPTH),
+          balconyMat
+        );
+        balconyStrip.position.set(0, floorY + 0.215, ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH / 2);
+        balconyStrip.receiveShadow = true;
+        buildingGroup.add(balconyStrip);
+
+        if (floor >= 1) {
+          const lowWallHeight = 0.62;
+          const lowWallZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH - 0.04;
+          const lowWallWidth = colsWidth + 0.25;
+          const lowWall = new THREE.Mesh(
+            new THREE.BoxGeometry(lowWallWidth, lowWallHeight, 0.12),
+            lowWallMat
+          );
+          lowWall.position.set(0, floorY + 0.22 + lowWallHeight / 2, lowWallZ);
+          lowWall.castShadow = true;
+          lowWall.receiveShadow = true;
+          wallsGroup.add(lowWall);
+        }
+
+        const railZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH - 0.05;
+        const railHeight = 0.55;
+        const railMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(colsWidth + 0.2, railHeight, 0.06),
+          railingMat
+        );
+        railMesh.position.set(0, floorY + 0.22 + railHeight / 2, railZ);
+        wallsGroup.add(railMesh);
+
+        if (floor < gameState.floors - 1) {
+          const numSteps = 12;
+          for (let s = 0; s < numSteps; s += 1) {
+            const t = (s + 0.5) / numSteps;
+            const stepY = floorY + 0.22 + t * FLOOR_HEIGHT;
+            const stepZ = stairStartZ + (stairEndZ - stairStartZ) * t;
+            const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.15, 0.32), stepMat);
+            stepMesh.position.set(stairX, stepY, stepZ);
+            stepMesh.castShadow = true;
+            stepMesh.receiveShadow = true;
+            buildingGroup.add(stepMesh);
+          }
+        }
+
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(colsWidth + 0.2, wallHeight, 0.16), wallMat);
+        backWall.position.set(0, floorY + 0.22 + wallHeight / 2, -ROOM_DEPTH / 2);
+        wallsGroup.add(backWall);
+
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallHeight, ROOM_DEPTH), wallMat);
+        leftWall.position.set(leftBoundX, floorY + 0.22 + wallHeight / 2, 0);
+        wallsGroup.add(leftWall);
+
+        for (let col = 0; col <= gameState.colsPerFloor; col += 1) {
+          const px = leftBoundX + col * ROOM_WIDTH;
+          const divWall = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, wallHeight - 0.02, ROOM_DEPTH - 0.1),
+            partitionMat
+          );
+          divWall.position.set(px, floorY + 0.22 + (wallHeight - 0.02) / 2, 0);
+          wallsGroup.add(divWall);
+        }
+
+        for (let col = 0; col < gameState.colsPerFloor; col += 1) {
+          const room = gameState.rooms.find((r) => r.floor === floor && r.col === col);
+          if (!room) continue;
+
+          const pos = getRoomWorldPosition(room);
+          roomWorldMap.set(room.id, pos);
+
+          const isSelected = room.id === gameState.selectedRoomId;
+          const floorColor = isSelected ? 0x86efac : (room.condition < 50 ? 0xfecaca : 0xfef3c7);
+
+          const floorMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(ROOM_WIDTH - 0.22, 0.06, ROOM_DEPTH - 0.22),
+            new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.65 })
+          );
+          floorMesh.position.set(pos.x, pos.y + 0.03, pos.z);
+          floorMesh.receiveShadow = true;
+          floorMesh.userData.roomId = room.id;
+          buildingGroup.add(floorMesh);
+          roomHitMeshes.push(floorMesh);
+
+          const rug = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 0.02, 0.8),
+            new THREE.MeshStandardMaterial({ color: room.level >= 2 ? 0x38bdf8 : 0xfbbf24, roughness: 0.9 })
+          );
+          rug.position.set(pos.x + 0.05, pos.y + 0.07, pos.z + 0.25);
+          rug.receiveShadow = true;
+          buildingGroup.add(rug);
+
+          const frontZ = pos.z + ROOM_DEPTH / 2 - 0.08;
+          const doorWidth = 0.66;
+          const sideWidth = Math.max(0.2, (ROOM_WIDTH - 0.16 - doorWidth) / 2);
+
+          const frontLeft = new THREE.Mesh(
+            new THREE.BoxGeometry(sideWidth, wallHeight - 0.02, 0.14),
+            partitionMat
+          );
+          frontLeft.position.set(pos.x - doorWidth / 2 - sideWidth / 2, pos.y + (wallHeight - 0.02) / 2, frontZ);
+          wallsGroup.add(frontLeft);
+
+          const frontRight = new THREE.Mesh(
+            new THREE.BoxGeometry(sideWidth, wallHeight - 0.02, 0.14),
+            partitionMat
+          );
+          frontRight.position.set(pos.x + doorWidth / 2 + sideWidth / 2, pos.y + (wallHeight - 0.02) / 2, frontZ);
+          wallsGroup.add(frontRight);
+
+          const lintel = new THREE.Mesh(
+            new THREE.BoxGeometry(doorWidth, 0.42, 0.14),
+            partitionMat
+          );
+          lintel.position.set(pos.x, pos.y + (wallHeight - 0.02) - 0.21, frontZ);
+          wallsGroup.add(lintel);
+
+          const doorFrame = new THREE.Mesh(
+            new THREE.BoxGeometry(doorWidth + 0.06, wallHeight - 0.44, 0.12),
+            frameMat
+          );
+          doorFrame.position.set(pos.x, pos.y + (wallHeight - 0.44) / 2, frontZ);
+          wallsGroup.add(doorFrame);
+
+          const doorPivot = new THREE.Group();
+          doorPivot.position.set(pos.x - (doorWidth - 0.06) / 2, pos.y, frontZ);
+
+          const doorMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(doorWidth - 0.06, wallHeight - 0.46, 0.07),
+            doorMat
+          );
+          doorMesh.position.set((doorWidth - 0.06) / 2, (wallHeight - 0.46) / 2, 0);
+          doorPivot.add(doorMesh);
+
+          wallsGroup.add(doorPivot);
+          roomDoorMap.set(room.id, { pivot: doorPivot, openAmount: 0 });
+
+          const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 1.06), bedFrameMat);
+          bedFrame.position.set(pos.x - 0.48, pos.y + 0.1, pos.z - 0.32);
+          bedFrame.castShadow = true;
+          buildingGroup.add(bedFrame);
+
+          const mattress = new THREE.Mesh(
+            new THREE.BoxGeometry(0.88, 0.14, 0.98),
+            new THREE.MeshStandardMaterial({ color: room.level >= 2 ? 0x0284c7 : 0x64748b, roughness: 0.78 })
+          );
+          mattress.position.set(pos.x - 0.48, pos.y + 0.22, pos.z - 0.32);
+          mattress.castShadow = true;
+          buildingGroup.add(mattress);
+
+          const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.08, 0.22), pillowMat);
+          pillow.position.set(pos.x - 0.48, pos.y + 0.32, pos.z - 0.68);
+          pillow.castShadow = true;
+          buildingGroup.add(pillow);
+
+          const desk = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.46), deskMat);
+          desk.position.set(pos.x + 0.56, pos.y + 0.2, pos.z - 0.54);
+          desk.castShadow = true;
+          buildingGroup.add(desk);
+
+          const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, 0.18), laptopMat);
+          laptopBase.position.set(pos.x + 0.56, pos.y + 0.382, pos.z - 0.5);
+          laptopBase.castShadow = true;
+          buildingGroup.add(laptopBase);
+
+          const laptopScreen = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.02), screenGlowMat);
+          laptopScreen.position.set(pos.x + 0.56, pos.y + 0.45, pos.z - 0.58);
+          laptopScreen.rotation.x = -0.22;
+          buildingGroup.add(laptopScreen);
+        }
+      }
+
+      const topY = gameState.floors * FLOOR_HEIGHT + 0.22;
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(totalWidth + 0.28, 0.26, totalDepth + 0.24),
+        roofMat
+      );
+      roof.position.set(slabCenterX, topY + 0.13, centerZ);
+      roof.castShadow = true;
+      roofGroup.add(roof);
+
+      const roofTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(totalWidth + 0.36, 0.07, totalDepth + 0.32),
+        roofTrimMat
+      );
+      roofTrim.position.set(slabCenterX, topY + 0.03, centerZ);
+      roofGroup.add(roofTrim);
+
+      wallsGroup.visible = gameState.showWalls;
+      roofGroup.visible = gameState.showRoof;
+    }
+
+    function createSimsCharacter(shirtHex, index) {
+      const group = new THREE.Group();
+
+      const skinTones = [0xfde68a, 0xfcd34d, 0xd97706, 0xfef3c7];
+      const hairColors = [0x1e293b, 0x451a03, 0x7c2d12, 0x334155];
+      const skinMat = new THREE.MeshStandardMaterial({
+        color: skinTones[index % skinTones.length],
+        roughness: 0.65
+      });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.62 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.78 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
+      const hairMat = new THREE.MeshStandardMaterial({
+        color: hairColors[index % hairColors.length],
+        roughness: 0.75
+      });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.17), shirtMat);
+      torso.position.y = 0.36;
+      torso.castShadow = true;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.62, 0);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), skinMat);
+      head.castShadow = true;
+      headGroup.add(head);
+
+      const hair = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), hairMat);
+      hair.position.y = 0.12;
+      hair.castShadow = true;
+      headGroup.add(hair);
+
+      const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.034, 0.02), eyeMat);
+      leftEye.position.set(-0.052, 0.01, 0.115);
+      headGroup.add(leftEye);
+
+      const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.034, 0.02), eyeMat);
+      rightEye.position.set(0.052, 0.01, 0.115);
+      headGroup.add(rightEye);
+
+      group.add(headGroup);
+
+      const armGeo = new THREE.BoxGeometry(0.075, 0.26, 0.075);
+      const leftArm = new THREE.Mesh(armGeo, shirtMat);
+      leftArm.position.set(-0.19, 0.38, 0);
+      leftArm.castShadow = true;
+      group.add(leftArm);
+
+      const rightArm = new THREE.Mesh(armGeo, shirtMat);
+      rightArm.position.set(0.19, 0.38, 0);
+      rightArm.castShadow = true;
+      group.add(rightArm);
+
+      const legGeo = new THREE.BoxGeometry(0.095, 0.19, 0.095);
+      const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+      leftLeg.position.set(-0.075, 0.105, 0);
+      leftLeg.castShadow = true;
+      group.add(leftLeg);
+
+      const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+      rightLeg.position.set(0.075, 0.105, 0);
+      rightLeg.castShadow = true;
+      group.add(rightLeg);
+
+      const shoeGeo = new THREE.BoxGeometry(0.1, 0.048, 0.13);
+      const leftShoe = new THREE.Mesh(shoeGeo, shoeMat);
+      leftShoe.position.set(-0.075, 0.024, 0.02);
+      group.add(leftShoe);
+
+      const rightShoe = new THREE.Mesh(shoeGeo, shoeMat);
+      rightShoe.position.set(0.075, 0.024, 0.02);
+      group.add(rightShoe);
+
+      return { group, headGroup, leftArm, rightArm, leftLeg, rightLeg };
+    }
+
+    function buildPathToSpot(w, targetSpot) {
+      const colsWidth = gameState.colsPerFloor * ROOM_WIDTH;
+      const stairX = colsWidth / 2 + 0.85;
+      const corridorZ = getCorridorZ();
+      const balconyZ = getBalconyZ();
+      const basePos = getRoomWorldPosition(w.room);
+
+      const currX = w.group.position.x;
+      const currY = w.group.position.y;
+      const currZ = w.group.position.z;
+
+      const path = [];
+      const isCurrentlyInsideRoom =
+        Math.abs(currX - basePos.x) < ROOM_WIDTH * 0.52 &&
+        currZ < ROOM_DEPTH / 2 - 0.02 &&
+        Math.abs(currY - basePos.y) < 0.35;
+
+      const isTargetInsideRoom =
+        Math.abs(targetSpot.x - basePos.x) < ROOM_WIDTH * 0.52 &&
+        targetSpot.z < ROOM_DEPTH / 2 - 0.02 &&
+        Math.abs(targetSpot.y - basePos.y) < 0.35;
+
+      const currFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((currY - 0.22) / FLOOR_HEIGHT)));
+      const targetFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((targetSpot.y - 0.22) / FLOOR_HEIGHT)));
+
+      if (isCurrentlyInsideRoom && (!isTargetInsideRoom || Math.hypot(targetSpot.x - currX, targetSpot.z - currZ) > 0.55)) {
+        const insideDoor = getActivitySpot(basePos, "door_inside");
+        const outsideDoor = getActivitySpot(basePos, "door_outside");
+        path.push({ x: insideDoor.x, y: basePos.y, z: insideDoor.z, openDoorRoomId: w.room.id });
+        path.push({ x: outsideDoor.x, y: basePos.y, z: outsideDoor.z, openDoorRoomId: w.room.id });
+        path.push({ x: basePos.x, y: basePos.y, z: corridorZ });
+      }
+
+      if (currFloorIdx !== targetFloorIdx) {
+        const startFloorY = currFloorIdx * FLOOR_HEIGHT + 0.22;
+        const endFloorY = targetFloorIdx * FLOOR_HEIGHT + 0.22;
+        const stairBottomZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.55;
+        const stairTopZ = -0.25;
+
+        path.push({ x: stairX, y: startFloorY, z: corridorZ });
+        path.push({ x: stairX, y: startFloorY, z: stairBottomZ });
+
+        const steps = 12;
+        if (targetFloorIdx > currFloorIdx) {
+          for (let s = 1; s <= steps; s += 1) {
+            const t = s / steps;
+            path.push({
+              x: stairX,
+              y: startFloorY + t * (endFloorY - startFloorY),
+              z: stairBottomZ + (stairTopZ - stairBottomZ) * t
+            });
+          }
+        } else {
+          for (let s = 1; s <= steps; s += 1) {
+            const t = s / steps;
+            path.push({
+              x: stairX,
+              y: startFloorY + t * (endFloorY - startFloorY),
+              z: stairTopZ + (stairBottomZ - stairTopZ) * t
+            });
+          }
+        }
+        path.push({ x: stairX, y: endFloorY, z: corridorZ });
+      }
+
+      const isTargetOutside = targetSpot.y < 0.25 && targetSpot.z > balconyZ;
+      if (isTargetOutside) {
+        const currentYAtCorridor = targetFloorIdx * FLOOR_HEIGHT + 0.22;
+        path.push({ x: stairX, y: currentYAtCorridor, z: corridorZ });
+        if (targetFloorIdx > 0) {
+          for (let f = targetFloorIdx; f > 0; f -= 1) {
+            const fyTop = f * FLOOR_HEIGHT + 0.22;
+            const fyBot = (f - 1) * FLOOR_HEIGHT + 0.22;
+            path.push({ x: stairX, y: fyTop, z: ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.55 });
+            path.push({ x: stairX, y: fyBot, z: -0.25 });
+            path.push({ x: stairX, y: fyBot, z: corridorZ });
+          }
+        }
+        path.push({ x: 0, y: 0.22, z: corridorZ });
+        path.push({ x: 0, y: 0.22, z: balconyZ });
+        path.push({ x: 0, y: 0.08, z: balconyZ + 0.55 });
+      } else if (isTargetInsideRoom) {
+        const outsideDoor = getActivitySpot(basePos, "door_outside");
+        const insideDoor = getActivitySpot(basePos, "door_inside");
+        path.push({ x: basePos.x, y: basePos.y, z: corridorZ });
+        path.push({ x: outsideDoor.x, y: basePos.y, z: outsideDoor.z, openDoorRoomId: w.room.id });
+        path.push({ x: insideDoor.x, y: basePos.y, z: insideDoor.z, openDoorRoomId: w.room.id });
+      }
+
+      path.push({
+        x: targetSpot.x,
+        y: targetSpot.y,
+        z: targetSpot.z,
+        lookX: targetSpot.lookX,
+        lookZ: targetSpot.lookZ
+      });
+
+      return path;
+    }
+
+    function rebuildWalkers() {
+      walkers.forEach((w) => scene.remove(w.group));
+      walkers.length = 0;
+
+      let simIndex = 0;
+      gameState.rooms.forEach((room) => {
+        if (!room.tenant) return;
+        const pos = getRoomWorldPosition(room);
+        const charParts = createSimsCharacter(room.tenant.color, simIndex);
+        const startSpot = getActivitySpot(pos, "idle");
+
+        charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
+        scene.add(charParts.group);
+
+        walkers.push({
+          room,
+          index: simIndex,
+          ...charParts,
+          activity: "idle_looking",
+          nextActivity: "working_at_desk",
+          pathQueue: [],
+          lookX: startSpot.lookX,
+          lookZ: startSpot.lookZ,
+          phase: Math.random() * 6,
+          timer: 1.2 + Math.random() * 1.4
+        });
+
+        simIndex += 1;
+      });
+
+      simPlumbob.visible = walkers.length > 0;
+    }
+
+    let zoomFactor = 1.0;
+    let isDescending = false;
+    let descentProgress = 0;
+    const skyStartPos = new THREE.Vector3(0, 27, 16);
+
+    function getTargetCameraPosition() {
+      const yCenter = (gameState.floors - 1) * FLOOR_HEIGHT * 0.5 + 0.85;
+      const distance = (12.6 + (gameState.floors - 1) * 2.3 + (gameState.colsPerFloor - 3) * 1.8) / zoomFactor;
+      return new THREE.Vector3(0.4, yCenter + distance * 0.56, distance * 0.92);
+    }
+
+    function getCameraLookTarget() {
+      return new THREE.Vector3(0.35, (gameState.floors - 1) * FLOOR_HEIGHT * 0.45 + 0.75, 0.8);
+    }
+
+    camera.position.copy(skyStartPos);
+    camera.lookAt(getCameraLookTarget());
+
+    function syncCamera() {
+      if (!isDescending) {
+        camera.position.copy(getTargetCameraPosition());
+        camera.lookAt(getCameraLookTarget());
+      }
+    }
+
+    function startSkyDescent() {
+      isDescending = true;
+      descentProgress = 0;
+      camera.position.copy(skyStartPos);
+      camera.lookAt(getCameraLookTarget());
+    }
+
+    function zoomIn() {
+      zoomFactor = Math.min(1.65, zoomFactor + 0.18);
+      syncCamera();
+    }
+
+    function zoomOut() {
+      zoomFactor = Math.max(0.65, zoomFactor - 0.18);
+      syncCamera();
+    }
+
+    function resetZoom() {
+      zoomFactor = 1.0;
+      syncCamera();
+    }
+
+    container.addEventListener("wheel", (e) => {
+      zoomFactor = Math.min(1.65, Math.max(0.65, zoomFactor - e.deltaY * 0.0008));
+      syncCamera();
+    }, { passive: true });
+
+    let pinchStartDistance = 0;
+    container.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        pinchStartDistance = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    container.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchStartDistance > 0) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        zoomFactor = Math.min(1.65, Math.max(0.65, zoomFactor + (dist - pinchStartDistance) * 0.004));
+        pinchStartDistance = dist;
+        syncCamera();
+      }
+    }, { passive: true });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    container.addEventListener("click", (e) => {
+      const rect = container.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(roomHitMeshes);
+      if (hits.length > 0 && hits[0].object.userData.roomId) {
+        if (typeof onSelectRoom === "function") {
+          onSelectRoom(hits[0].object.userData.roomId);
+        }
+      }
+    });
+
+    function getSimClock() {
+      const totalMins = ((Math.floor(simMinutes) % 1440) + 1440) % 1440;
+      const hour = Math.floor(totalMins / 60);
+      const minute = totalMins % 60;
+      return {
+        hour,
+        minute,
+        formatted: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+      };
+    }
+
+    function updateLightingAndWeather() {
+      const clock = getSimClock();
+      const isRainy = gameState.weather === "Rainy";
+      const isNight = clock.hour >= 19 || clock.hour < 5;
+      const isEvening = clock.hour >= 16 && clock.hour < 19;
+
+      rainPoints.visible = isRainy;
+
+      if (isRainy) {
+        scene.background = new THREE.Color(0x64748b);
+        scene.fog.color.setHex(0x64748b);
+        sunLight.intensity = 0.75;
+        sunLight.color.setHex(0xcbd5e1);
+      } else if (isNight) {
+        scene.background = new THREE.Color(0x1e293b);
+        scene.fog.color.setHex(0x1e293b);
+        sunLight.intensity = 0.58;
+        sunLight.color.setHex(0x93c5fd);
+      } else if (isEvening) {
+        scene.background = new THREE.Color(0xfdba74);
+        scene.fog.color.setHex(0xfdba74);
+        sunLight.intensity = 1.18;
+        sunLight.color.setHex(0xffedd5);
+      } else {
+        scene.background = new THREE.Color(0x7dd3fc);
+        scene.fog.color.setHex(0xbae6fd);
+        sunLight.intensity = 1.65;
+        sunLight.color.setHex(0xfffbeb);
+      }
+
+      return clock;
+    }
+
+    function setWallsVisible(visible) {
+      wallsGroup.visible = Boolean(visible);
+    }
+
+    function setRoofVisible(visible) {
+      roofGroup.visible = Boolean(visible);
+    }
+
+    function handleResize() {
+      const w = container.clientWidth || global.innerWidth;
+      const h = Math.max(1, container.clientHeight || global.innerHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+
+    function chooseNextActivity(w, basePos) {
+      const isOutsideNow = w.activity.startsWith("outside_");
+      let targetSpot;
+
+      if (isOutsideNow) {
+        const rollBack = Math.random();
+        targetSpot = getActivitySpot(basePos, rollBack < 0.5 ? "desk" : "bed");
+        w.nextActivity = rollBack < 0.5 ? "working_at_desk" : "resting_on_bed";
+      } else {
+        const roll = Math.random();
+        if (roll < 0.38) {
+          const role = (w.room.tenant && w.room.tenant.role) || "Main";
+          targetSpot = getOutsideSpot(role, w.index);
+          if (role === "Kerja") w.nextActivity = "outside_work";
+          else if (role === "Kuliah") w.nextActivity = "outside_study";
+          else w.nextActivity = "outside_hangout";
+        } else if (roll < 0.66) {
+          targetSpot = getActivitySpot(basePos, "desk");
+          w.nextActivity = "working_at_desk";
+        } else if (roll < 0.88) {
+          targetSpot = getActivitySpot(basePos, "bed");
+          w.nextActivity = "resting_on_bed";
+        } else {
+          targetSpot = getActivitySpot(basePos, "idle");
+          w.nextActivity = "idle_looking";
+        }
+      }
+
+      w.pathQueue = buildPathToSpot(w, targetSpot);
+      w.activity = "walking_path";
+    }
+
+    function updateDoors(dt, walkersList) {
+      const activeOpenRoomIds = new Set();
+      walkersList.forEach((w) => {
+        if (w.activity === "walking_path" && w.pathQueue.length > 0) {
+          const nextPt = w.pathQueue[0];
+          if (nextPt.openDoorRoomId) {
+            const distToDoor = Math.hypot(
+              nextPt.x - w.group.position.x,
+              nextPt.z - w.group.position.z
+            );
+            if (distToDoor < 0.75) {
+              activeOpenRoomIds.add(nextPt.openDoorRoomId);
+            }
+          }
+        }
+      });
+
+      roomDoorMap.forEach((doorEntry, roomId) => {
+        const targetOpen = activeOpenRoomIds.has(roomId) ? 1.05 : 0;
+        doorEntry.openAmount += (targetOpen - doorEntry.openAmount) * Math.min(1, dt * 7.5);
+        doorEntry.pivot.rotation.y = -doorEntry.openAmount;
+      });
+    }
+
+    function updateFrame(dt, elapsedMs) {
+      const prevSimMinutes = simMinutes;
+      simMinutes += dt * SIM_MINUTES_PER_REAL_SECOND;
+
+      if (simMinutes >= 1440) {
+        const wrappedDays = Math.floor(simMinutes / 1440);
+        simMinutes %= 1440;
+        if (typeof onClockTick === "function") {
+          onClockTick({
+            clock: getSimClock(),
+            dayAdvanced: wrappedDays
+          });
+        }
+      } else if (Math.floor(simMinutes) !== lastReportedMinute) {
+        lastReportedMinute = Math.floor(simMinutes);
+        if (Math.floor(prevSimMinutes) !== lastReportedMinute && typeof onClockTick === "function") {
+          onClockTick({
+            clock: getSimClock(),
+            dayAdvanced: 0
+          });
+        }
+      }
+
+      if (isDescending) {
+        descentProgress = Math.min(1, descentProgress + dt * 0.55);
+        const eased = 1 - Math.pow(1 - descentProgress, 3);
+        camera.position.lerpVectors(skyStartPos, getTargetCameraPosition(), eased);
+        camera.lookAt(getCameraLookTarget());
+        if (descentProgress >= 1) {
+          isDescending = false;
+        }
+      }
+
+      clouds.forEach((cloud, idx) => {
+        cloud.position.x += dt * (0.35 + idx * 0.05);
+        if (cloud.position.x > 10.5) {
+          cloud.position.x = -10.5;
+        }
+      });
+
+      if (rainPoints.visible) {
+        const attr = rainGeometry.getAttribute("position");
+        for (let i = 0; i < rainCount; i += 1) {
+          let y = attr.getY(i) - dt * 11;
+          if (y < 0.1) y = 15;
+          attr.setY(i, y);
+        }
+        attr.needsUpdate = true;
+      }
+
+      const selectedPos = roomWorldMap.get(gameState.selectedRoomId);
+      if (selectedPos) {
+        plumbob.position.set(
+          selectedPos.x,
+          selectedPos.y + FLOOR_HEIGHT - 0.35 + Math.sin(elapsedMs * 0.004) * 0.08,
+          selectedPos.z
+        );
+      }
+      plumbob.rotation.y += dt * 2.4;
+
+      updateDoors(dt, walkers);
+
+      walkers.forEach((w, idx) => {
+        const base = getRoomWorldPosition(w.room);
+
+        if (w.activity === "walking_path") {
+          if (!w.pathQueue || w.pathQueue.length === 0) {
+            w.activity = w.nextActivity;
+            w.timer = 1.6 + Math.random() * 1.8;
+            return;
+          }
+
+          const pt = w.pathQueue[0];
+          const dx = pt.x - w.group.position.x;
+          const dy = pt.y - w.group.position.y;
+          const dz = pt.z - w.group.position.z;
+          const totalDist = Math.hypot(dx, dy, dz);
+
+          if (totalDist > 0.035) {
+            const speed = 1.85;
+            const step = Math.min(totalDist, speed * dt);
+            w.group.position.x += (dx / totalDist) * step;
+            w.group.position.y += (dy / totalDist) * step;
+            w.group.position.z += (dz / totalDist) * step;
+
+            const distXZ = Math.hypot(dx, dz);
+            if (distXZ > 0.01) {
+              w.group.rotation.y = Math.atan2(dx, dz);
+            }
+
+            w.phase += dt * 13;
+            const swing = Math.sin(w.phase) * 0.6;
+            w.leftLeg.rotation.x = swing;
+            w.rightLeg.rotation.x = -swing;
+            w.leftArm.rotation.x = -swing * 0.8;
+            w.rightArm.rotation.x = swing * 0.8;
+            w.headGroup.rotation.x = 0;
+            w.headGroup.rotation.y = 0;
+          } else {
+            w.group.position.set(pt.x, pt.y, pt.z);
+            w.pathQueue.shift();
+
+            if (w.pathQueue.length === 0) {
+              if (typeof pt.lookX === "number" && typeof pt.lookZ === "number") {
+                w.group.rotation.y = Math.atan2(pt.lookX - w.group.position.x, pt.lookZ - w.group.position.z);
+              }
+              w.activity = w.nextActivity;
+              w.timer = 1.6 + Math.random() * 1.8;
+            }
+          }
+        } else if (w.activity === "working_at_desk" || w.activity === "outside_work") {
+          w.phase += dt * 14;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.headGroup.rotation.x = 0.25 + Math.sin(w.phase * 0.25) * 0.05;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.2) * 0.15;
+          w.leftArm.rotation.x = -0.9 + Math.sin(w.phase) * 0.24;
+          w.rightArm.rotation.x = -0.9 + Math.cos(w.phase) * 0.24;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        } else if (w.activity === "outside_study") {
+          w.phase += dt * 9;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.headGroup.rotation.x = 0.2;
+          w.headGroup.rotation.y = 0;
+          w.leftArm.rotation.x = -0.65;
+          w.rightArm.rotation.x = -0.55 + Math.sin(w.phase) * 0.12;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        } else if (w.activity === "outside_hangout") {
+          w.phase += dt * 6;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.leftArm.rotation.x = Math.sin(w.phase) * 0.25;
+          w.rightArm.rotation.x = -Math.sin(w.phase) * 0.25;
+          w.headGroup.rotation.x = -0.05;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.6) * 0.45;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        } else if (w.activity === "resting_on_bed") {
+          w.phase += dt * 3;
+          w.leftLeg.rotation.x = -0.15;
+          w.rightLeg.rotation.x = 0.1;
+          w.leftArm.rotation.x = 0.15;
+          w.rightArm.rotation.x = -0.15;
+          w.headGroup.rotation.x = 0.15;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.5) * 0.25;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        } else {
+          w.phase += dt * 4.5;
+          w.leftLeg.rotation.x = 0;
+          w.rightLeg.rotation.x = 0;
+          w.leftArm.rotation.x = Math.sin(w.phase * 0.5) * 0.1;
+          w.rightArm.rotation.x = -Math.sin(w.phase * 0.5) * 0.1;
+          w.headGroup.rotation.x = 0;
+          w.headGroup.rotation.y = Math.sin(w.phase * 0.7) * 0.45;
+
+          w.timer -= dt;
+          if (w.timer <= 0) {
+            chooseNextActivity(w, base);
+          }
+        }
+
+        if (idx === 0) {
+          simPlumbob.visible = true;
+          simPlumbob.position.set(
+            w.group.position.x,
+            w.group.position.y + 1.02 + Math.sin(elapsedMs * 0.005) * 0.04,
+            w.group.position.z
+          );
+          simPlumbob.rotation.y += dt * 2.8;
+        }
+      });
+
+      renderer.render(scene, camera);
+    }
+
+    return {
+      rebuildBuilding,
+      rebuildWalkers,
+      startSkyDescent,
+      zoomIn,
+      zoomOut,
+      resetZoom,
+      setWallsVisible,
+      setRoofVisible,
+      updateLightingAndWeather,
+      handleResize,
+      updateFrame
+    };
+  }
+
+  global.KosScene3D = {
+    createSceneController
+  };
+})(window);
