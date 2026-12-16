@@ -6,7 +6,6 @@
   const CORRIDOR_DEPTH = 1.05;
   const BALCONY_DEPTH = 0.72;
   const FLOOR_HEIGHT = 2.25;
-  // 1 jam simulasi = 2.5 detik nyata (1 dina penuh = 60 detik, bisa diatur)
   const SIM_MINUTES_PER_REAL_SECOND = 24;
 
   function createSceneController(container, gameState, onSelectRoom, onClockTick) {
@@ -249,15 +248,14 @@
     const roomDoorMap = new Map();
     const walkers = [];
 
-    // Fast-forward simulation clock (minutes from 00:00 to 1440)
-    let simMinutes = 7 * 60 + 30; // Start at 07:30
+    let simMinutes = 7 * 60 + 30;
     let lastReportedMinute = -1;
 
     function getRoomWorldPosition(room) {
       const totalWidth = gameState.colsPerFloor * ROOM_WIDTH;
       return {
         x: -totalWidth / 2 + (room.col + 0.5) * ROOM_WIDTH,
-        y: room.floor * FLOOR_HEIGHT + 0.18,
+        y: room.floor * FLOOR_HEIGHT + 0.22,
         z: 0.0
       };
     }
@@ -268,10 +266,6 @@
 
     function getBalconyZ() {
       return ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH * 0.45;
-    }
-
-    function getStairX(totalWidth) {
-      return totalWidth / 2 - 0.55;
     }
 
     function getActivitySpot(basePos, spotType) {
@@ -408,19 +402,58 @@
       });
 
       const leftBoundX = -colsWidth / 2;
+      const stairHoleWidth = 1.25;
+      const stairHoleDepth = 2.4;
+      const stairHoleCenterZ = -0.35;
+      const stairHoleMinX = stairX - stairHoleWidth / 2;
+      const stairHoleMaxX = stairX + stairHoleWidth / 2;
+      const stairHoleMinZ = stairHoleCenterZ - stairHoleDepth / 2;
+      const stairHoleMaxZ = stairHoleCenterZ + stairHoleDepth / 2;
+      const slabMinX = 0.55 - totalWidth / 2;
+      const slabMaxX = 0.55 + totalWidth / 2;
+      const slabMinZ = centerZ - totalDepth / 2;
+      const slabMaxZ = centerZ + totalDepth / 2;
 
       for (let floor = 0; floor < gameState.floors; floor += 1) {
         const floorY = floor * FLOOR_HEIGHT;
         const wallHeight = FLOOR_HEIGHT - 0.22;
 
-        // Main floor slab covering rooms, corridor, balcony, and stair landing
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, 0.22, totalDepth), slabMat);
-        slab.position.set(0.55, floorY + 0.11, centerZ);
-        slab.castShadow = true;
-        slab.receiveShadow = true;
-        buildingGroup.add(slab);
+        if (floor < gameState.floors - 1) {
+          const leftW = Math.max(0.1, stairHoleMinX - slabMinX);
+          const leftSlab = new THREE.Mesh(new THREE.BoxGeometry(leftW, 0.22, totalDepth), slabMat);
+          leftSlab.position.set(slabMinX + leftW / 2, floorY + 0.11, centerZ);
+          leftSlab.castShadow = true;
+          leftSlab.receiveShadow = true;
+          buildingGroup.add(leftSlab);
 
-        // Corridor floor strip in front of rooms
+          const rightW = Math.max(0.1, slabMaxX - stairHoleMaxX);
+          const rightSlab = new THREE.Mesh(new THREE.BoxGeometry(rightW, 0.22, totalDepth), slabMat);
+          rightSlab.position.set(stairHoleMaxX + rightW / 2, floorY + 0.11, centerZ);
+          rightSlab.castShadow = true;
+          rightSlab.receiveShadow = true;
+          buildingGroup.add(rightSlab);
+
+          const backD = Math.max(0.1, stairHoleMinZ - slabMinZ);
+          const backSlab = new THREE.Mesh(new THREE.BoxGeometry(stairHoleWidth, 0.22, backD), slabMat);
+          backSlab.position.set(stairX, floorY + 0.11, slabMinZ + backD / 2);
+          backSlab.castShadow = true;
+          backSlab.receiveShadow = true;
+          buildingGroup.add(backSlab);
+
+          const frontD = Math.max(0.1, slabMaxZ - stairHoleMaxZ);
+          const frontSlab = new THREE.Mesh(new THREE.BoxGeometry(stairHoleWidth, 0.22, frontD), slabMat);
+          frontSlab.position.set(stairX, floorY + 0.11, stairHoleMaxZ + frontD / 2);
+          frontSlab.castShadow = true;
+          frontSlab.receiveShadow = true;
+          buildingGroup.add(frontSlab);
+        } else {
+          const slab = new THREE.Mesh(new THREE.BoxGeometry(totalWidth, 0.22, totalDepth), slabMat);
+          slab.position.set(0.55, floorY + 0.11, centerZ);
+          slab.castShadow = true;
+          slab.receiveShadow = true;
+          buildingGroup.add(slab);
+        }
+
         const corridorStrip = new THREE.Mesh(
           new THREE.BoxGeometry(colsWidth + 0.35, 0.04, CORRIDOR_DEPTH),
           corridorMat
@@ -429,7 +462,6 @@
         corridorStrip.receiveShadow = true;
         buildingGroup.add(corridorStrip);
 
-        // Front balcony deck
         const balconyStrip = new THREE.Mesh(
           new THREE.BoxGeometry(colsWidth + 0.35, 0.05, BALCONY_DEPTH),
           balconyMat
@@ -438,7 +470,6 @@
         balconyStrip.receiveShadow = true;
         buildingGroup.add(balconyStrip);
 
-        // Balcony railing along front edge (with central opening for stairs on ground floor)
         const railZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH + BALCONY_DEPTH - 0.05;
         const railHeight = 0.58;
         const railMesh = new THREE.Mesh(
@@ -448,7 +479,6 @@
         railMesh.position.set(0, floorY + 0.22 + railHeight / 2, railZ);
         wallsGroup.add(railMesh);
 
-        // Staircase connecting this floor up to next floor
         if (floor < gameState.floors - 1) {
           const numSteps = 10;
           const stairStartZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45;
@@ -465,17 +495,14 @@
           }
         }
 
-        // Rear wall
         const backWall = new THREE.Mesh(new THREE.BoxGeometry(colsWidth + 0.2, wallHeight, 0.16), wallMat);
         backWall.position.set(0, floorY + 0.22 + wallHeight / 2, -ROOM_DEPTH / 2);
         wallsGroup.add(backWall);
 
-        // Left wall
         const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallHeight, ROOM_DEPTH), wallMat);
         leftWall.position.set(leftBoundX, floorY + 0.22 + wallHeight / 2, 0);
         wallsGroup.add(leftWall);
 
-        // Partition walls between rooms
         for (let col = 0; col <= gameState.colsPerFloor; col += 1) {
           const px = leftBoundX + col * ROOM_WIDTH;
           const divWall = new THREE.Mesh(
@@ -486,7 +513,6 @@
           wallsGroup.add(divWall);
         }
 
-        // Rooms with hinged animated doors + interior furniture
         for (let col = 0; col < gameState.colsPerFloor; col += 1) {
           const room = gameState.rooms.find((r) => r.floor === floor && r.col === col);
           if (!room) continue;
@@ -547,7 +573,6 @@
           doorFrame.position.set(pos.x, pos.y + (wallHeight - 0.44) / 2, frontZ);
           wallsGroup.add(doorFrame);
 
-          // Hinge pivot on left side of doorway so door swings open realistically
           const doorPivot = new THREE.Group();
           doorPivot.position.set(pos.x - (doorWidth - 0.06) / 2, pos.y, frontZ);
 
@@ -561,7 +586,6 @@
           wallsGroup.add(doorPivot);
           roomDoorMap.set(room.id, { pivot: doorPivot, openAmount: 0 });
 
-          // Bed
           const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 1.06), bedFrameMat);
           bedFrame.position.set(pos.x - 0.48, pos.y + 0.1, pos.z - 0.32);
           bedFrame.castShadow = true;
@@ -580,7 +604,6 @@
           pillow.castShadow = true;
           buildingGroup.add(pillow);
 
-          // Desk + laptop
           const desk = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.46), deskMat);
           desk.position.set(pos.x + 0.56, pos.y + 0.2, pos.z - 0.54);
           desk.castShadow = true;
@@ -598,8 +621,7 @@
         }
       }
 
-      // Roof above top floor
-      const topY = gameState.floors * FLOOR_HEIGHT + 0.18;
+      const topY = gameState.floors * FLOOR_HEIGHT + 0.22;
       const roof = new THREE.Mesh(
         new THREE.BoxGeometry(totalWidth + 0.28, 0.26, totalDepth + 0.24),
         roofMat
@@ -698,7 +720,6 @@
       return { group, headGroup, leftArm, rightArm, leftLeg, rightLeg };
     }
 
-    // Build grounded path waypoints between a room and any target spot
     function buildPathToSpot(w, targetSpot) {
       const colsWidth = gameState.colsPerFloor * ROOM_WIDTH;
       const stairX = colsWidth / 2 + 0.65;
@@ -721,10 +742,9 @@
         targetSpot.z < ROOM_DEPTH / 2 - 0.02 &&
         Math.abs(targetSpot.y - basePos.y) < 0.35;
 
-      const currFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((currY - 0.18) / FLOOR_HEIGHT)));
-      const targetFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((targetSpot.y - 0.18) / FLOOR_HEIGHT)));
+      const currFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((currY - 0.22) / FLOOR_HEIGHT)));
+      const targetFloorIdx = Math.max(0, Math.min(gameState.floors - 1, Math.round((targetSpot.y - 0.22) / FLOOR_HEIGHT)));
 
-      // Step 1: Exit room through doorway if currently inside room and leaving room
       if (isCurrentlyInsideRoom && (!isTargetInsideRoom || Math.hypot(targetSpot.x - currX, targetSpot.z - currZ) > 0.55)) {
         const insideDoor = getActivitySpot(basePos, "door_inside");
         const outsideDoor = getActivitySpot(basePos, "door_outside");
@@ -733,18 +753,15 @@
         path.push({ x: basePos.x, y: basePos.y, z: corridorZ });
       }
 
-      // Step 2: Travel across floors along staircase if floor changes
       if (currFloorIdx !== targetFloorIdx) {
         const startFloorY = currFloorIdx * FLOOR_HEIGHT + 0.22;
         const endFloorY = targetFloorIdx * FLOOR_HEIGHT + 0.22;
         const stairBottomZ = ROOM_DEPTH / 2 + CORRIDOR_DEPTH * 0.45;
         const stairTopZ = -0.35;
 
-        // Move to corridor and stair base on current floor
         path.push({ x: stairX, y: startFloorY, z: corridorZ });
         path.push({ x: stairX, y: startFloorY, z: stairBottomZ });
 
-        // Climb or descend stair flight
         const steps = 10;
         if (targetFloorIdx > currFloorIdx) {
           for (let s = 1; s <= steps; s += 1) {
@@ -768,14 +785,12 @@
         path.push({ x: stairX, y: endFloorY, z: corridorZ });
       }
 
-      // Step 3: Route through balcony/yard if outside building, or corridor if on floor
       const isTargetOutside = targetSpot.y < 0.25 && targetSpot.z > balconyZ;
       if (isTargetOutside) {
         const currentYAtCorridor = targetFloorIdx * FLOOR_HEIGHT + 0.22;
         path.push({ x: 0, y: currentYAtCorridor, z: corridorZ });
         path.push({ x: 0, y: currentYAtCorridor, z: balconyZ });
         if (targetFloorIdx > 0) {
-          // Descend to ground yard cleanly via stair or front exit
           path.push({ x: stairX, y: currentYAtCorridor, z: corridorZ });
           for (let f = targetFloorIdx; f > 0; f -= 1) {
             const fyTop = f * FLOOR_HEIGHT + 0.22;
@@ -1046,7 +1061,6 @@
     }
 
     function updateFrame(dt, elapsedMs) {
-      // Advance fast-forward simulation clock
       const prevSimMinutes = simMinutes;
       simMinutes += dt * SIM_MINUTES_PER_REAL_SECOND;
 
