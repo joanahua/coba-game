@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KOS SIMULATOR</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 3D / Diorama Viewport -->
+  <div id="viewport" aria-label="Boarding House Viewport"></div>
+
+  <!-- Initial Setup Screen (Blank Input Fields) -->
+  <section class="setup-screen" id="setupScreen" aria-label="Initial Setup">
+    <div class="setup-card">
+      <div class="setup-header">
+        <div class="plumbob-icon" aria-hidden="true">◆</div>
+        <div>
+          <h1>KOS SIMULATOR</h1>
+          <p>Enter your manager and boarding house details to begin</p>
+        </div>
+      </div>
+
+      <form id="setupForm" autocomplete="off">
+        <div class="form-group">
+          <label for="inputUsername">Username</label>
+          <input id="inputUsername" name="username" type="text" value="" maxlength="24" />
+        </div>
+
+        <div class="form-group">
+          <label for="inputKosName">Boarding House Name</label>
+          <input id="inputKosName" name="kosName" type="text" value="" maxlength="30" />
+        </div>
+
+        <div class="form-group">
+          <label for="inputLocation">Location</label>
+          <input id="inputLocation" name="location" type="text" value="" maxlength="30" />
+        </div>
+
+        <div class="form-group">
+          <label for="inputKosType">Boarding House Type</label>
+          <select id="inputKosType" name="kosType">
+            <option value="Co-Ed Comfort">Co-Ed Comfort</option>
+            <option value="Male Only">Male Only</option>
+            <option value="Female Only">Female Only</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Starting Cash</label>
+          <div class="cash-choices" role="group" aria-label="Starting Cash Options">
+            <button type="button" class="cash-choice" data-cash="3500000">Rp 3.5M</button>
+            <button type="button" class="cash-choice active" data-cash="6000000">Rp 6.0M</button>
+            <button type="button" class="cash-choice" data-cash="9500000">Rp 9.5M</button>
+          </div>
+        </div>
+
+        <div class="saved-notice" id="savedNotice"></div>
+
+        <button type="submit" class="btn-primary" id="btnEnterGame">Enter Boarding House</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main HUD -->
+  <header class="hud" id="hud" style="display: none;">
+    <!-- Core Information (Always Visible, Cannot Be Hidden) -->
+    <div class="hud-top-row">
+      <div class="info-card brand-card">
+        <div class="brand-title" id="hudKosName">KOS SIMULATOR</div>
+        <div class="brand-meta" id="hudManagerMeta">-</div>
+      </div>
+
+      <div class="info-card time-card">
+        <div id="hudDayWeather">Day 1 • ☀️ Sunny</div>
+        <small id="hudWibClock">00:00 WIB</small>
+      </div>
+    </div>
+
+    <div class="stats-grid" aria-label="Boarding House Summary">
+      <div class="stat-card">
+        <small>💰 Cash</small>
+        <strong id="hudCash" class="val-cash">Rp 6.0M</strong>
+      </div>
+      <div class="stat-card">
+        <small>🏠 Occupied</small>
+        <strong id="hudOccupancy">0 / 3</strong>
+      </div>
+      <div class="stat-card">
+        <small>🏢 Floors</small>
+        <strong id="hudFloors" class="val-floors">Fl. 1/3</strong>
+      </div>
+      <div class="stat-card">
+        <small>📐 Expansion</small>
+        <strong id="hudExpansion" class="val-span">3 Rooms/Fl</strong>
+      </div>
+    </div>
+
+    <!-- Toggle For Progress & Action Controls -->
+    <div class="progress-toggle-row">
+      <button type="button" class="ctrl-btn btn-dark" id="btnToggleProgressUI">👁️ Hide Progress UI</button>
+    </div>
+
+    <!-- Progress & Building Controls (Can Be Hidden) -->
+    <nav class="controls-bar" id="progressUI" aria-label="Progress and Building Controls">
+      <button type="button" class="ctrl-btn btn-on" id="btnToggleWalls">🧱 Walls: On</button>
+      <button type="button" class="ctrl-btn btn-on" id="btnToggleRoof">🏠 Roof: On</button>
+      <button type="button" class="ctrl-btn btn-on" id="btnToggleMusic">🎵 Music: On</button>
+      <button type="button" class="ctrl-btn" id="btnZoomIn">🔍+</button>
+      <button type="button" class="ctrl-btn" id="btnZoomOut">🔍-</button>
+      <button type="button" class="ctrl-btn" id="btnZoomReset">100%</button>
+      <button type="button" class="ctrl-btn btn-indigo" id="btnAddFloor">+ Add Floor</button>
+      <button type="button" class="ctrl-btn btn-teal" id="btnExpandSpace">+ Expand</button>
+      <button type="button" class="ctrl-btn btn-blue" id="btnToggleRoomDetail">📋 Room Detail</button>
+      <button type="button" class="ctrl-btn btn-amber" id="btnNextDay">+1 Day</button>
+      <button type="button" class="ctrl-btn" id="btnOpenSetup">✏️ Edit Data</button>
+    </nav>
+  </header>
+
+  <!-- Room Detail Drawer (Part of Progress UI) -->
+  <aside class="room-detail" id="roomDetail" aria-label="Room Detail">
+    <div class="room-detail-header">
+      <h2 id="detailTitle">Room Fl.1-1</h2>
+      <button type="button" class="btn-close-x" id="btnCloseDetailX">✕ Close</button>
+    </div>
+    <div class="room-detail-body" id="detailBody">-</div>
+    <div class="room-detail-actions">
+      <button type="button" class="act-btn act-green" id="btnAcceptTenant">+ Accept Tenant</button>
+      <button type="button" class="act-btn act-amber" id="btnCleanRoom">Clean (Rp 150k)</button>
+      <button type="button" class="act-btn act-purple" id="btnUpgradeRoom">Upgrade</button>
+      <button type="button" class="act-btn act-slate" id="btnCloseDetailBtn">Close</button>
+    </div>
+  </aside>
+
+  <!-- Three.js & Modular Game Scripts -->
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
