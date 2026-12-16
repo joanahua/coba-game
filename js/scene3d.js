@@ -6,8 +6,8 @@
   const CORRIDOR_DEPTH = 1.05;
   const BALCONY_DEPTH = 0.72;
   const FLOOR_HEIGHT = 2.25;
-  // 2x lipat lebih cepat dari sebelumnya (24 -> 48 menit simulasi per detik nyata)
-  const SIM_MINUTES_PER_REAL_SECOND = 48;
+  // 2x lebih lambat dari sebelumnya (48 -> 24 menit simulasi per detik nyata)
+  const SIM_MINUTES_PER_REAL_SECOND = 24;
 
   const SAMPLE_PROFILES = [
     { name: "Sinta", role: "Mahasiswa", age: 23, origin: "Jakarta" },
@@ -328,7 +328,7 @@
     scene.add(publicBus);
     let busActive = false;
     let busTimer = 0;
-    let busMode = "pickup"; // "pickup" (08:00) atau "dropoff" (17:00)
+    let busMode = "pickup";
     let lastBusTriggerKey = "";
 
     const buildingGroup = new THREE.Group();
@@ -404,7 +404,6 @@
     let lastReportedMinute = -1;
 
     function isMandatorySleepTime(minutesOfDay) {
-      // Pada pukul 23:30 (1410) wajib tidur hingga 05:30 (330)
       return minutesOfDay >= 23 * 60 + 30 || minutesOfDay < 5 * 60 + 30;
     }
 
@@ -434,11 +433,9 @@
         return false;
       }
       if (role === "Pekerja Swasta") {
-        // Berangkat bekerja jam 08:00 - 17:00, pulang ke kos jam 17:00
         return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
       }
       if (role === "Mahasiswa") {
-        // Pergi ke kampus jam 09:00 - 16:00, pulang ke kos jam 16:00
         return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
       }
       return false;
@@ -475,8 +472,8 @@
       if (spotType === "bed") {
         return {
           x: basePos.x - 0.48,
-          y: basePos.y + 0.30,
-          z: basePos.z - 0.28,
+          y: basePos.y + 0.34,
+          z: basePos.z - 0.14,
           lookX: basePos.x - 0.48,
           lookZ: basePos.z - 0.75
         };
@@ -1096,8 +1093,8 @@
         charParts.group.position.set(startSpot.x, startSpot.y, startSpot.z);
         charParts.group.visible = !shouldBeOutside;
         if (mustSleep) {
-          charParts.bodyPivot.rotation.x = -Math.PI / 2;
-          charParts.bodyPivot.position.y = 0.08;
+          charParts.bodyPivot.rotation.x = Math.PI / 2;
+          charParts.bodyPivot.position.y = 0.14;
         }
 
         scene.add(charParts.group);
@@ -1394,7 +1391,6 @@
     function updateBus(dt) {
       if (!busActive) return;
       busTimer += dt;
-      // Bis melintas dari kiri (-14.5) ke kanan (+14.5) dalam ~4.5 detik
       const busSpeed = 6.5;
       publicBus.position.x += busSpeed * dt;
       if (publicBus.position.x > 14.8 || busTimer > 6.5) {
@@ -1555,7 +1551,6 @@
             }
           }
         } else if (w.activity === "outside_work" || w.activity === "outside_study" || w.activity === "outside_hangout") {
-          // Sedang berkegiatan di luar: tubuh NPC seakan keluar dari map 3D
           w.group.visible = false;
           w.timer -= dt;
           if (w.timer <= 0) {
@@ -1563,8 +1558,8 @@
           }
         } else if (w.activity === "sleeping_in_bed") {
           w.group.visible = true;
-          w.bodyPivot.rotation.x += (-Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
-          w.bodyPivot.position.y += (0.08 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
+          w.bodyPivot.rotation.x += (Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
+          w.bodyPivot.position.y += (0.14 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
           w.leftLeg.rotation.x = 0;
           w.rightLeg.rotation.x = 0;
           w.leftArm.rotation.x = -0.25;
@@ -1589,8 +1584,8 @@
           }
         } else if (w.activity === "resting_on_bed") {
           w.group.visible = true;
-          w.bodyPivot.rotation.x += (-Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
-          w.bodyPivot.position.y += (0.08 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
+          w.bodyPivot.rotation.x += (Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
+          w.bodyPivot.position.y += (0.14 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
           w.phase += dt * 3;
           w.leftLeg.rotation.x = -0.15;
           w.rightLeg.rotation.x = 0.1;
