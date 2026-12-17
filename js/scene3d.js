@@ -6,8 +6,8 @@
   const CORRIDOR_DEPTH = 1.05;
   const BALCONY_DEPTH = 0.72;
   const FLOOR_HEIGHT = 2.25;
-  // 2x lebih cepat dari sebelumnya (24 -> 48 menit simulasi per detik nyata)
-  const SIM_MINUTES_PER_REAL_SECOND = 48;
+  // Waktu sesuai WIB: 1 menit simulasi per 1 detik nyata
+  const SIM_MINUTES_PER_REAL_SECOND = 1;
 
   const SAMPLE_PROFILES = [
     { name: "Sinta", role: "Mahasiswa", age: 23, origin: "Jakarta" },
@@ -370,9 +370,8 @@
 
     const publicBus = createPublicBus();
     scene.add(publicBus);
-    // busState: "idle" | "arriving" | "waiting" | "departing"
     let busState = "idle";
-    let busMode = "pickup"; // "pickup" (08:00) | "dropoff" (17:00)
+    let busMode = "pickup";
     let busWaitTimer = 0;
     let lastBusDayTriggered = -1;
 
@@ -453,17 +452,14 @@
     }
 
     function isWorkerDaySchedule(minutesOfDay) {
-      // Pekerja berangkat jam 08:00 dan kembali jam 17:00
       return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
     }
 
     function isStudentDaySchedule(minutesOfDay) {
-      // Mahasiswa berangkat ke kampus jam 09:00 dan kembali jam 16:00
       return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
     }
 
     function isUnemployedHangoutSchedule(minutesOfDay) {
-      // Pengangguran keluar nongkrong ngopi jam 20:00 sampai 22:00
       return minutesOfDay >= 20 * 60 && minutesOfDay < 22 * 60;
     }
 
@@ -474,7 +470,6 @@
         ? Math.max(1, Math.round(totalOccupied * 0.1))
         : 0;
 
-      // Pilih indeks penghuni secara deterministik/tersebar agar sekitar 10% menjadi Pengangguran
       const unemployedSet = new Set();
       for (let k = 0; k < targetUnemployedCount && k < totalOccupied; k += 1) {
         const pickIdx = Math.min(totalOccupied - 1, Math.floor(((k + 0.5) * totalOccupied) / targetUnemployedCount));
@@ -1538,7 +1533,6 @@
       const moveSpeed = 6.2;
 
       if (busState === "arriving") {
-        // Bus melaju ke depan kos dan menunggu
         publicBus.position.x = Math.min(stopX, publicBus.position.x + moveSpeed * dt);
         if (Math.abs(publicBus.position.x - stopX) < 0.04) {
           publicBus.position.x = stopX;
@@ -1548,12 +1542,10 @@
       } else if (busState === "waiting") {
         busWaitTimer += dt;
         if (busMode === "pickup") {
-          // Menunggu pekerja naik ke bus, lalu berangkat setelah ~2.2 detik
           if (busWaitTimer >= 2.2) {
             busState = "departing";
           }
         } else {
-          // Jam 17:00: menunggu hingga pekerja sudah turun semua (atau maks 4.2 detik)
           const anyWorkerStillExiting = walkers.some(
             (w) => w.role === "Pekerja Swasta" && w.activity === "walking_path" && w.pathQueue.length > 0
           );
@@ -1689,7 +1681,6 @@
           const dz = pt.z - w.group.position.z;
           const totalDist = Math.hypot(dx, dy, dz);
 
-          // Jika menggunakan motor matic di area luar/jalan (y < 0.25 dan z > 5.3)
           const ridingScooterNow = Boolean(w.usingScooter) && w.group.position.y < 0.25 && w.group.position.z > 5.3;
           if (w.scooterMesh) {
             w.scooterMesh.visible = ridingScooterNow;
@@ -1742,7 +1733,6 @@
             }
           }
         } else if (w.activity === "outside_work" || w.activity === "outside_study" || w.activity === "outside_hangout") {
-          // Sedang berkegiatan di luar: tubuh NPC & motor keluar/menghilang dari map 3D
           w.group.visible = false;
           w.usingScooter = false;
           if (w.scooterMesh) w.scooterMesh.visible = false;
