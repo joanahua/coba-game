@@ -6,8 +6,8 @@
   const CORRIDOR_DEPTH = 1.05;
   const BALCONY_DEPTH = 0.72;
   const FLOOR_HEIGHT = 2.25;
-  // 2x lebih lambat dari sebelumnya (48 -> 24 menit simulasi per detik nyata)
-  const SIM_MINUTES_PER_REAL_SECOND = 24;
+  // 2x lebih cepat dari sebelumnya (24 -> 48 menit simulasi per detik nyata)
+  const SIM_MINUTES_PER_REAL_SECOND = 48;
 
   const SAMPLE_PROFILES = [
     { name: "Sinta", role: "Mahasiswa", age: 23, origin: "Jakarta" },
@@ -17,7 +17,9 @@
     { name: "Ayu", role: "Mahasiswa", age: 22, origin: "Surabaya" },
     { name: "Dimas", role: "Pekerja Swasta", age: 26, origin: "Solo" },
     { name: "Tari", role: "Mahasiswa", age: 20, origin: "Malang" },
-    { name: "Fajar", role: "Pekerja Swasta", age: 28, origin: "Bekasi" }
+    { name: "Fajar", role: "Pekerja Swasta", age: 28, origin: "Bekasi" },
+    { name: "Bagas", role: "Pengangguran", age: 24, origin: "Kendal" },
+    { name: "Citra", role: "Mahasiswa", age: 22, origin: "Magelang" }
   ];
 
   function createSceneController(container, gameState, onSelectRoom, onClockTick) {
@@ -283,7 +285,7 @@
 
     buildYardAndSurroundings();
 
-    // --- Bis Umum (Muncul Jam 08:00 Jemput & Jam 17:00 Pulangkan) ---
+    // --- Bis Umum: 08.00 Menunggu & Menjemput Pekerja, 17.00 Menunggu Hingga Pekerja Turun Semua ---
     function createPublicBus() {
       const bus = new THREE.Group();
       const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
@@ -324,12 +326,55 @@
       return bus;
     }
 
+    // --- Motor Matic untuk Mahasiswa & Pengangguran ---
+    function createScooterMesh(colorHex = 0xe11d48) {
+      const scooter = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.42 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.18), darkMat);
+      deck.position.set(0, 0.11, 0);
+      deck.castShadow = true;
+      scooter.add(deck);
+
+      const rearBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.18), bodyMat);
+      rearBody.position.set(-0.12, 0.19, 0);
+      rearBody.castShadow = true;
+      scooter.add(rearBody);
+
+      const frontShield = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.17), bodyMat);
+      frontShield.position.set(0.17, 0.22, 0);
+      frontShield.rotation.z = -0.22;
+      frontShield.castShadow = true;
+      scooter.add(frontShield);
+
+      const handlebar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.26), darkMat);
+      handlebar.position.set(0.19, 0.35, 0);
+      scooter.add(handlebar);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.06, 12);
+      wheelGeo.rotateX(Math.PI / 2);
+
+      const rearWheel = new THREE.Mesh(wheelGeo, wheelMat);
+      rearWheel.position.set(-0.2, 0.095, 0);
+      scooter.add(rearWheel);
+
+      const frontWheel = new THREE.Mesh(wheelGeo, wheelMat);
+      frontWheel.position.set(0.22, 0.095, 0);
+      scooter.add(frontWheel);
+
+      scooter.visible = false;
+      return scooter;
+    }
+
     const publicBus = createPublicBus();
     scene.add(publicBus);
-    let busActive = false;
-    let busTimer = 0;
-    let busMode = "pickup";
-    let lastBusTriggerKey = "";
+    // busState: "idle" | "arriving" | "waiting" | "departing"
+    let busState = "idle";
+    let busMode = "pickup"; // "pickup" (08:00) | "dropoff" (17:00)
+    let busWaitTimer = 0;
+    let lastBusDayTriggered = -1;
 
     const buildingGroup = new THREE.Group();
     const wallsGroup = new THREE.Group();
@@ -407,25 +452,64 @@
       return minutesOfDay >= 23 * 60 + 30 || minutesOfDay < 5 * 60 + 30;
     }
 
-    function normalizeRole(tenant, index) {
-      const rawRole = String((tenant && (tenant.role || tenant.occupation || tenant.status)) || "").toLowerCase();
-      if (rawRole.includes("mhs") || rawRole.includes("mahasiswa") || rawRole.includes("kuliah") || rawRole.includes("student")) {
-        return "Mahasiswa";
-      }
-      if (rawRole.includes("swasta") || rawRole.includes("kerja") || rawRole.includes("karyawan") || rawRole.includes("pegawai") || rawRole.includes("worker")) {
-        return "Pekerja Swasta";
-      }
-      const fallback = SAMPLE_PROFILES[index % SAMPLE_PROFILES.length];
-      return fallback ? fallback.role : (index % 2 === 0 ? "Pekerja Swasta" : "Mahasiswa");
+    function isWorkerDaySchedule(minutesOfDay) {
+      // Pekerja berangkat jam 08:00 dan kembali jam 17:00
+      return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
     }
 
-    function buildTenantProfile(tenant, index, role) {
-      const sample = SAMPLE_PROFILES[index % SAMPLE_PROFILES.length];
-      const name = (tenant && (tenant.name || tenant.nama)) || sample.name;
-      const age = (tenant && (tenant.age || tenant.umur)) || sample.age;
-      const rawOrigin = (tenant && (tenant.origin || tenant.asal || tenant.city || tenant.kota)) || sample.origin;
-      const origin = String(rawOrigin).replace(/^asal\s+/i, "");
-      return { name, role, age, origin };
+    function isStudentDaySchedule(minutesOfDay) {
+      // Mahasiswa berangkat ke kampus jam 09:00 dan kembali jam 16:00
+      return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
+    }
+
+    function isUnemployedHangoutSchedule(minutesOfDay) {
+      // Pengangguran keluar nongkrong ngopi jam 20:00 sampai 22:00
+      return minutesOfDay >= 20 * 60 && minutesOfDay < 22 * 60;
+    }
+
+    function assignRolesWithTenPercentUnemployed(roomsList) {
+      const occupiedRooms = roomsList.filter((r) => Boolean(r.tenant));
+      const totalOccupied = occupiedRooms.length;
+      const targetUnemployedCount = totalOccupied > 0
+        ? Math.max(1, Math.round(totalOccupied * 0.1))
+        : 0;
+
+      // Pilih indeks penghuni secara deterministik/tersebar agar sekitar 10% menjadi Pengangguran
+      const unemployedSet = new Set();
+      for (let k = 0; k < targetUnemployedCount && k < totalOccupied; k += 1) {
+        const pickIdx = Math.min(totalOccupied - 1, Math.floor(((k + 0.5) * totalOccupied) / targetUnemployedCount));
+        unemployedSet.add(pickIdx);
+      }
+
+      let idx = 0;
+      roomsList.forEach((room) => {
+        if (!room.tenant) return;
+        const sample = SAMPLE_PROFILES[idx % SAMPLE_PROFILES.length];
+        let role;
+        if (unemployedSet.has(idx)) {
+          role = "Pengangguran";
+        } else {
+          const rawRole = String((room.tenant.role || room.tenant.occupation || room.tenant.status) || "").toLowerCase();
+          if (rawRole.includes("mhs") || rawRole.includes("mahasiswa") || rawRole.includes("kuliah") || rawRole.includes("student")) {
+            role = "Mahasiswa";
+          } else if (rawRole.includes("swasta") || rawRole.includes("kerja") || rawRole.includes("karyawan") || rawRole.includes("pegawai") || rawRole.includes("worker")) {
+            role = "Pekerja Swasta";
+          } else {
+            role = sample.role === "Pengangguran" ? "Mahasiswa" : sample.role;
+          }
+        }
+
+        const name = (room.tenant.name || room.tenant.nama) || sample.name;
+        const age = (room.tenant.age || room.tenant.umur) || sample.age;
+        const rawOrigin = (room.tenant.origin || room.tenant.asal || room.tenant.city || room.tenant.kota) || sample.origin;
+        const origin = String(rawOrigin).replace(/^asal\s+/i, "");
+
+        room.tenant.role = role;
+        room.tenant.name = name;
+        room.tenant.age = age;
+        room.tenant.origin = origin;
+        idx += 1;
+      });
     }
 
     function isOutsideSchedule(role, minutesOfDay) {
@@ -433,10 +517,13 @@
         return false;
       }
       if (role === "Pekerja Swasta") {
-        return minutesOfDay >= 8 * 60 && minutesOfDay < 17 * 60;
+        return isWorkerDaySchedule(minutesOfDay);
       }
       if (role === "Mahasiswa") {
-        return minutesOfDay >= 9 * 60 && minutesOfDay < 16 * 60;
+        return isStudentDaySchedule(minutesOfDay);
+      }
+      if (role === "Pengangguran") {
+        return isUnemployedHangoutSchedule(minutesOfDay);
       }
       return false;
     }
@@ -505,15 +592,21 @@
       };
     }
 
+    function getBusStopSpot(index) {
+      const offset = ((index % 5) - 2) * 0.35;
+      return { x: offset, y: 0.08, z: 6.15, lookX: 0, lookZ: 7.1 };
+    }
+
+    function getScooterRoadSpot(index) {
+      const spread = ((index % 5) - 2) * 1.1;
+      return { x: spread, y: 0.08, z: 6.65, lookX: spread > 0 ? 12 : -12, lookZ: 6.65 };
+    }
+
     function getOutsideSpot(role, index) {
-      const spread = ((index % 5) - 2) * 1.45;
       if (role === "Pekerja Swasta") {
-        return { x: 2.5 + spread * 0.65, y: 0.08, z: 5.75, lookX: 5.5, lookZ: 7.1 };
+        return getBusStopSpot(index);
       }
-      if (role === "Mahasiswa") {
-        return { x: -2.5 + spread * 0.65, y: 0.08, z: 5.75, lookX: -5.5, lookZ: 7.1 };
-      }
-      return { x: spread * 0.85, y: 0.08, z: 3.95, lookX: 0, lookZ: 6.2 };
+      return getScooterRoadSpot(index);
     }
 
     function clearGroup(group) {
@@ -860,6 +953,8 @@
 
       const skinTones = [0xfde68a, 0xfcd34d, 0xd97706, 0xfef3c7];
       const hairColors = [0x1e293b, 0x451a03, 0x7c2d12, 0x334155];
+      const scooterColors = [0xe11d48, 0x0ea5e9, 0xf59e0b, 0x8b5cf6, 0x10b981];
+
       const skinMat = new THREE.MeshStandardMaterial({
         color: skinTones[index % skinTones.length],
         roughness: 0.65
@@ -938,7 +1033,10 @@
       rightShoe.position.set(0.075, 0.024, 0.02);
       bodyPivot.add(rightShoe);
 
-      return { group, bodyPivot, headGroup, leftArm, rightArm, leftLeg, rightLeg, hitParts, profile };
+      const scooterMesh = createScooterMesh(scooterColors[index % scooterColors.length]);
+      scene.add(scooterMesh);
+
+      return { group, bodyPivot, headGroup, leftArm, rightArm, leftLeg, rightLeg, hitParts, profile, scooterMesh };
     }
 
     function buildPathToSpot(w, targetSpot) {
@@ -1042,26 +1140,50 @@
     }
 
     function rebuildWalkers() {
-      walkers.forEach((w) => scene.remove(w.group));
+      walkers.forEach((w) => {
+        scene.remove(w.group);
+        if (w.scooterMesh) scene.remove(w.scooterMesh);
+      });
       walkers.length = 0;
       walkerHitMeshes = [];
       closeTenantDialog();
+
+      assignRolesWithTenPercentUnemployed(gameState.rooms);
 
       let simIndex = 0;
       gameState.rooms.forEach((room) => {
         if (!room.tenant) return;
         const pos = getRoomWorldPosition(room);
-        const role = normalizeRole(room.tenant, simIndex);
-        const profile = buildTenantProfile(room.tenant, simIndex, role);
-        room.tenant.role = role;
-        room.tenant.name = profile.name;
-        room.tenant.age = profile.age;
-        room.tenant.origin = profile.origin;
+        const role = room.tenant.role;
+        const profile = {
+          name: room.tenant.name,
+          role,
+          age: room.tenant.age,
+          origin: room.tenant.origin
+        };
 
         const charParts = createSimsCharacter(room.tenant.color, simIndex, profile);
         const currentMins = ((Math.floor(simMinutes) % 1440) + 1440) % 1440;
         const mustSleep = isMandatorySleepTime(currentMins);
         const shouldBeOutside = !mustSleep && isOutsideSchedule(role, currentMins);
+
+        let initialActivity = "idle_looking";
+        let initialNextActivity = "working_at_desk";
+        if (mustSleep) {
+          initialActivity = "sleeping_in_bed";
+          initialNextActivity = "sleeping_in_bed";
+        } else if (shouldBeOutside) {
+          if (role === "Pekerja Swasta") {
+            initialActivity = "outside_work";
+            initialNextActivity = "outside_work";
+          } else if (role === "Mahasiswa") {
+            initialActivity = "outside_study";
+            initialNextActivity = "outside_study";
+          } else {
+            initialActivity = "outside_hangout";
+            initialNextActivity = "outside_hangout";
+          }
+        }
 
         const walkerObj = {
           room,
@@ -1069,13 +1191,10 @@
           role,
           profile,
           ...charParts,
-          activity: mustSleep
-            ? "sleeping_in_bed"
-            : (shouldBeOutside ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study") : "idle_looking"),
-          nextActivity: mustSleep
-            ? "sleeping_in_bed"
-            : (shouldBeOutside ? (role === "Pekerja Swasta" ? "outside_work" : "outside_study") : "working_at_desk"),
+          activity: initialActivity,
+          nextActivity: initialNextActivity,
           pathQueue: [],
+          usingScooter: false,
           lookX: pos.x,
           lookZ: pos.z + 0.5,
           phase: Math.random() * 6,
@@ -1264,32 +1383,36 @@
       renderer.setSize(w, h);
     }
 
-    function triggerBusIfScheduled(clock) {
-      const dayKey = `${Math.floor(simMinutes / 1440)}-${clock.hour}:${clock.minute}`;
-      if (clock.hour === 8 && clock.minute === 0 && lastBusTriggerKey !== dayKey) {
-        lastBusTriggerKey = dayKey;
-        busActive = true;
-        busMode = "pickup";
-        busTimer = 0;
-        publicBus.position.set(-14.5, 0.08, 7.1);
-        publicBus.visible = true;
-      } else if (clock.hour === 17 && clock.minute === 0 && lastBusTriggerKey !== dayKey) {
-        lastBusTriggerKey = dayKey;
-        busActive = true;
-        busMode = "dropoff";
-        busTimer = 0;
-        publicBus.position.set(-14.5, 0.08, 7.1);
-        publicBus.visible = true;
+    function startBusEvent(mode) {
+      busMode = mode;
+      busState = "arriving";
+      busWaitTimer = 0;
+      publicBus.position.set(-14.5, 0.08, 7.1);
+      publicBus.visible = true;
+    }
+
+    function checkBusSchedule(clock) {
+      const dayIdx = Math.floor(simMinutes / 1440);
+      const key = `${dayIdx}-${clock.hour}:${clock.minute}`;
+      if (lastBusDayTriggered === key) return;
+
+      if (clock.hour === 8 && clock.minute === 0) {
+        lastBusDayTriggered = key;
+        startBusEvent("pickup");
+      } else if (clock.hour === 17 && clock.minute === 0) {
+        lastBusDayTriggered = key;
+        startBusEvent("dropoff");
       }
     }
 
     function chooseNextActivity(w, basePos) {
       const clock = getSimClock();
       const mins = clock.minutesOfDay;
-      const role = w.role || normalizeRole(w.room && w.room.tenant, w.index);
+      const role = w.role;
 
       if (isMandatorySleepTime(mins)) {
         const bedSpot = getActivitySpot(basePos, "bed");
+        w.usingScooter = false;
         w.nextActivity = "sleeping_in_bed";
         w.pathQueue = buildPathToSpot(w, bedSpot);
         w.activity = "walking_path";
@@ -1303,13 +1426,24 @@
 
       if (shouldBeOutside) {
         targetSpot = getOutsideSpot(role, w.index);
-        w.nextActivity = role === "Pekerja Swasta" ? "outside_work" : "outside_study";
+        if (role === "Pekerja Swasta") {
+          w.usingScooter = false;
+          w.nextActivity = "outside_work";
+        } else if (role === "Mahasiswa") {
+          w.usingScooter = true;
+          w.nextActivity = "outside_study";
+        } else {
+          w.usingScooter = true;
+          w.nextActivity = "outside_hangout";
+        }
       } else if (isOutsideNow) {
         const rollHome = Math.random();
         targetSpot = getActivitySpot(basePos, rollHome < 0.55 ? "desk" : "bed");
+        w.usingScooter = role === "Mahasiswa" || role === "Pengangguran";
         w.nextActivity = rollHome < 0.55 ? "working_at_desk" : "resting_on_bed";
       } else {
         const roll = Math.random();
+        w.usingScooter = false;
         if (roll < 0.45) {
           targetSpot = getActivitySpot(basePos, "desk");
           w.nextActivity = "working_at_desk";
@@ -1330,12 +1464,13 @@
       const mustSleep = isMandatorySleepTime(mins);
 
       walkers.forEach((w) => {
-        const role = w.role || normalizeRole(w.room && w.room.tenant, w.index);
+        const role = w.role;
         const base = getRoomWorldPosition(w.room);
 
         if (mustSleep) {
           if (w.activity !== "sleeping_in_bed" && !(w.activity === "walking_path" && w.nextActivity === "sleeping_in_bed")) {
             const bedSpot = getActivitySpot(base, "bed");
+            w.usingScooter = false;
             w.nextActivity = "sleeping_in_bed";
             w.pathQueue = buildPathToSpot(w, bedSpot);
             w.activity = "walking_path";
@@ -1347,15 +1482,19 @@
         const isCurrentlyOutside =
           w.activity.startsWith("outside_") ||
           (w.activity === "walking_path" &&
-            (w.nextActivity === "outside_work" || w.nextActivity === "outside_study"));
+            (w.nextActivity === "outside_work" || w.nextActivity === "outside_study" || w.nextActivity === "outside_hangout"));
 
         if (shouldBeOutside && !isCurrentlyOutside) {
           const targetSpot = getOutsideSpot(role, w.index);
-          w.nextActivity = role === "Pekerja Swasta" ? "outside_work" : "outside_study";
+          w.usingScooter = role === "Mahasiswa" || role === "Pengangguran";
+          w.nextActivity = role === "Pekerja Swasta"
+            ? "outside_work"
+            : (role === "Mahasiswa" ? "outside_study" : "outside_hangout");
           w.pathQueue = buildPathToSpot(w, targetSpot);
           w.activity = "walking_path";
         } else if (!shouldBeOutside && isCurrentlyOutside) {
           const targetSpot = getActivitySpot(base, "bed");
+          w.usingScooter = role === "Mahasiswa" || role === "Pengangguran";
           w.nextActivity = "resting_on_bed";
           w.pathQueue = buildPathToSpot(w, targetSpot);
           w.activity = "walking_path";
@@ -1389,13 +1528,45 @@
     }
 
     function updateBus(dt) {
-      if (!busActive) return;
-      busTimer += dt;
-      const busSpeed = 6.5;
-      publicBus.position.x += busSpeed * dt;
-      if (publicBus.position.x > 14.8 || busTimer > 6.5) {
-        busActive = false;
+      if (busState === "idle") {
         publicBus.visible = false;
+        return;
+      }
+
+      publicBus.visible = true;
+      const stopX = 0.0;
+      const moveSpeed = 6.2;
+
+      if (busState === "arriving") {
+        // Bus melaju ke depan kos dan menunggu
+        publicBus.position.x = Math.min(stopX, publicBus.position.x + moveSpeed * dt);
+        if (Math.abs(publicBus.position.x - stopX) < 0.04) {
+          publicBus.position.x = stopX;
+          busState = "waiting";
+          busWaitTimer = 0;
+        }
+      } else if (busState === "waiting") {
+        busWaitTimer += dt;
+        if (busMode === "pickup") {
+          // Menunggu pekerja naik ke bus, lalu berangkat setelah ~2.2 detik
+          if (busWaitTimer >= 2.2) {
+            busState = "departing";
+          }
+        } else {
+          // Jam 17:00: menunggu hingga pekerja sudah turun semua (atau maks 4.2 detik)
+          const anyWorkerStillExiting = walkers.some(
+            (w) => w.role === "Pekerja Swasta" && w.activity === "walking_path" && w.pathQueue.length > 0
+          );
+          if ((!anyWorkerStillExiting && busWaitTimer >= 1.4) || busWaitTimer >= 4.2) {
+            busState = "departing";
+          }
+        }
+      } else if (busState === "departing") {
+        publicBus.position.x += moveSpeed * dt;
+        if (publicBus.position.x > 15.0) {
+          busState = "idle";
+          publicBus.visible = false;
+        }
       }
     }
 
@@ -1436,7 +1607,7 @@
         const wrappedDays = Math.floor(simMinutes / 1440);
         simMinutes %= 1440;
         const clockNow = getSimClock();
-        triggerBusIfScheduled(clockNow);
+        checkBusSchedule(clockNow);
         enforceScheduleTransitions(Math.floor(simMinutes));
         if (typeof onClockTick === "function") {
           onClockTick({
@@ -1447,7 +1618,7 @@
       } else if (Math.floor(simMinutes) !== lastReportedMinute) {
         lastReportedMinute = Math.floor(simMinutes);
         const clockNow = getSimClock();
-        triggerBusIfScheduled(clockNow);
+        checkBusSchedule(clockNow);
         enforceScheduleTransitions(lastReportedMinute);
         if (Math.floor(prevSimMinutes) !== lastReportedMinute && typeof onClockTick === "function") {
           onClockTick({
@@ -1518,8 +1689,18 @@
           const dz = pt.z - w.group.position.z;
           const totalDist = Math.hypot(dx, dy, dz);
 
+          // Jika menggunakan motor matic di area luar/jalan (y < 0.25 dan z > 5.3)
+          const ridingScooterNow = Boolean(w.usingScooter) && w.group.position.y < 0.25 && w.group.position.z > 5.3;
+          if (w.scooterMesh) {
+            w.scooterMesh.visible = ridingScooterNow;
+            if (ridingScooterNow) {
+              w.scooterMesh.position.set(w.group.position.x, w.group.position.y, w.group.position.z);
+              w.scooterMesh.rotation.y = w.group.rotation.y;
+            }
+          }
+
           if (totalDist > 0.035) {
-            const speed = 2.2;
+            const speed = ridingScooterNow ? 3.4 : 2.2;
             const step = Math.min(totalDist, speed * dt);
             w.group.position.x += (dx / totalDist) * step;
             w.group.position.y += (dy / totalDist) * step;
@@ -1530,14 +1711,22 @@
               w.group.rotation.y = Math.atan2(dx, dz);
             }
 
-            w.phase += dt * 14;
-            const swing = Math.sin(w.phase) * 0.62;
-            w.leftLeg.rotation.x = swing;
-            w.rightLeg.rotation.x = -swing;
-            w.leftArm.rotation.x = -swing * 0.8;
-            w.rightArm.rotation.x = swing * 0.8;
-            w.headGroup.rotation.x = 0;
-            w.headGroup.rotation.y = 0;
+            if (ridingScooterNow) {
+              w.leftLeg.rotation.x = -0.45;
+              w.rightLeg.rotation.x = -0.45;
+              w.leftArm.rotation.x = -0.55;
+              w.rightArm.rotation.x = -0.55;
+              w.headGroup.rotation.x = 0.08;
+            } else {
+              w.phase += dt * 14;
+              const swing = Math.sin(w.phase) * 0.62;
+              w.leftLeg.rotation.x = swing;
+              w.rightLeg.rotation.x = -swing;
+              w.leftArm.rotation.x = -swing * 0.8;
+              w.rightArm.rotation.x = swing * 0.8;
+              w.headGroup.rotation.x = 0;
+              w.headGroup.rotation.y = 0;
+            }
           } else {
             w.group.position.set(pt.x, pt.y, pt.z);
             w.pathQueue.shift();
@@ -1547,17 +1736,24 @@
                 w.group.rotation.y = Math.atan2(pt.lookX - w.group.position.x, pt.lookZ - w.group.position.z);
               }
               w.activity = w.nextActivity;
+              w.usingScooter = false;
+              if (w.scooterMesh) w.scooterMesh.visible = false;
               w.timer = 1.6 + Math.random() * 1.8;
             }
           }
         } else if (w.activity === "outside_work" || w.activity === "outside_study" || w.activity === "outside_hangout") {
+          // Sedang berkegiatan di luar: tubuh NPC & motor keluar/menghilang dari map 3D
           w.group.visible = false;
+          w.usingScooter = false;
+          if (w.scooterMesh) w.scooterMesh.visible = false;
           w.timer -= dt;
           if (w.timer <= 0) {
             chooseNextActivity(w, base);
           }
         } else if (w.activity === "sleeping_in_bed") {
           w.group.visible = true;
+          w.usingScooter = false;
+          if (w.scooterMesh) w.scooterMesh.visible = false;
           w.bodyPivot.rotation.x += (Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
           w.bodyPivot.position.y += (0.14 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
           w.leftLeg.rotation.x = 0;
@@ -1568,6 +1764,8 @@
           w.headGroup.rotation.y = Math.sin(elapsedMs * 0.002 + idx) * 0.12;
         } else if (w.activity === "working_at_desk") {
           w.group.visible = true;
+          w.usingScooter = false;
+          if (w.scooterMesh) w.scooterMesh.visible = false;
           w.bodyPivot.rotation.x += (0 - w.bodyPivot.rotation.x) * Math.min(1, dt * 12);
           w.bodyPivot.position.y += (0 - w.bodyPivot.position.y) * Math.min(1, dt * 12);
           w.phase += dt * 14;
@@ -1584,6 +1782,8 @@
           }
         } else if (w.activity === "resting_on_bed") {
           w.group.visible = true;
+          w.usingScooter = false;
+          if (w.scooterMesh) w.scooterMesh.visible = false;
           w.bodyPivot.rotation.x += (Math.PI / 2 - w.bodyPivot.rotation.x) * Math.min(1, dt * 8);
           w.bodyPivot.position.y += (0.14 - w.bodyPivot.position.y) * Math.min(1, dt * 8);
           w.phase += dt * 3;
@@ -1600,6 +1800,8 @@
           }
         } else {
           w.group.visible = true;
+          w.usingScooter = false;
+          if (w.scooterMesh) w.scooterMesh.visible = false;
           w.bodyPivot.rotation.x += (0 - w.bodyPivot.rotation.x) * Math.min(1, dt * 12);
           w.bodyPivot.position.y += (0 - w.bodyPivot.position.y) * Math.min(1, dt * 12);
           w.phase += dt * 4.5;
